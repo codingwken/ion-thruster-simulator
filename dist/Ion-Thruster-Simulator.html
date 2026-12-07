@@ -25,30 +25,91 @@
 <footer>Simulation only. 5–60 kV hardware can injure or kill; ozone and arcs are not modeled. Spark-over levels and the max clean voltage estimate are screening tools, not safe operating limits. Do not use this file to certify a build.</footer>
 </section></main>
 <script id="solverCore" type="text/plain">/* Axisymmetric unipolar EHD laboratory. SI units internally. No dependencies. */
-(function(root){
-'use strict';
-const EPS=8.8541878128e-12, AIR=1.204, NU=1.5e-5;
-const defaults={voltage:22,gap:12,spacing:30,stages:3,diameter:40,wall:4,emitter:4,collector:8,tip:0.1,mobility:2e-4,bellmouth:true,eddy:0};
-const peek=a=>3.1e6*(1+0.0308/Math.sqrt(a));
-// Schumann engineering fit at STP: Eb[kV/cm]=24.36+6.72/sqrt(d_cm).
-// This is a geometry screen, not a streamer/arc simulation or a safe supply rating.
-function assessSpark(p,collectorField=0){
- const gaps=[];
- const add=(kind,stage,d)=>{if(!Number.isFinite(d)||d<=0)throw new RangeError('Spark assessment requires positive '+kind+' clearance');const breakdownKVmm=(24.36+6.72*Math.sqrt(10/d))/10,gradientKVmm=p.voltage/d,ratio=gradientKVmm/breakdownKVmm;gaps.push({kind,stage,gapMM:d,gradientKVmm,breakdownKVmm,ratio,cleanVoltageKV:0.70*breakdownKVmm*d});};
- if(!Number.isFinite(p.voltage)||p.voltage<0||!Number.isInteger(p.stages)||p.stages<1||!Number.isFinite(collectorField)||collectorField<0)throw new RangeError('Invalid spark assessment inputs');
- for(let s=1;s<=p.stages;s++){add('front gap',s,p.gap);if(s<p.stages)add('stage-to-stage',s,p.spacing-p.gap-p.collector);}
- const limiting=gaps.reduce((a,b)=>b.cleanVoltageKV<a.cleanVoltageKV?b:a),level=limiting.ratio>=0.95?'LIKELY SPARK':limiting.ratio>=0.70||collectorField>=3e6?'CAUTION':'OK';
- return {...limiting,level,limitingGap:limiting.kind,collectorField,collectorFieldCaution:collectorField>=3e6,maxCleanVoltageKV:limiting.cleanVoltageKV,gaps,message:level==='CAUTION'?'near spark-over — find the real limit on the bench':level==='LIKELY SPARK'?'gap field approaches uniform-field breakdown; space charge cannot stabilize beyond that':'below the screening thresholds — not a certified safe voltage'};
-}
-const pause=()=>new Promise(r=>setTimeout(r,0));
-const now=()=>(typeof performance!=='undefined'?performance.now():Date.now());
+(function (root) {
+  "use strict";
+  const EPS = 8.8541878128e-12,
+    AIR = 1.204,
+    NU = 1.5e-5;
+  const defaults = {
+    voltage: 22,
+    gap: 12,
+    spacing: 30,
+    stages: 3,
+    diameter: 40,
+    wall: 4,
+    emitter: 4,
+    collector: 8,
+    tip: 0.1,
+    mobility: 2e-4,
+    bellmouth: true,
+    eddy: 0,
+  };
+  const peek = (a) => 3.1e6 * (1 + 0.0308 / Math.sqrt(a));
+  // Schumann engineering fit at STP: Eb[kV/cm]=24.36+6.72/sqrt(d_cm).
+  // This is a geometry screen, not a streamer/arc simulation or a safe supply rating.
+  function assessSpark(p, collectorField = 0) {
+    const gaps = [];
+    const add = (kind, stage, d) => {
+      if (!Number.isFinite(d) || d <= 0)
+        throw new RangeError("Spark assessment requires positive " + kind + " clearance");
+      const breakdownKVmm = (24.36 + 6.72 * Math.sqrt(10 / d)) / 10,
+        gradientKVmm = p.voltage / d,
+        ratio = gradientKVmm / breakdownKVmm;
+      gaps.push({
+        kind,
+        stage,
+        gapMM: d,
+        gradientKVmm,
+        breakdownKVmm,
+        ratio,
+        cleanVoltageKV: 0.7 * breakdownKVmm * d,
+      });
+    };
+    if (
+      !Number.isFinite(p.voltage) ||
+      p.voltage < 0 ||
+      !Number.isInteger(p.stages) ||
+      p.stages < 1 ||
+      !Number.isFinite(collectorField) ||
+      collectorField < 0
+    )
+      throw new RangeError("Invalid spark assessment inputs");
+    for (let s = 1; s <= p.stages; s++) {
+      add("front gap", s, p.gap);
+      if (s < p.stages) add("stage-to-stage", s, p.spacing - p.gap - p.collector);
+    }
+    const limiting = gaps.reduce((a, b) => (b.cleanVoltageKV < a.cleanVoltageKV ? b : a)),
+      level =
+        limiting.ratio >= 0.95
+          ? "LIKELY SPARK"
+          : limiting.ratio >= 0.7 || collectorField >= 3e6
+            ? "CAUTION"
+            : "OK";
+    return {
+      ...limiting,
+      level,
+      limitingGap: limiting.kind,
+      collectorField,
+      collectorFieldCaution: collectorField >= 3e6,
+      maxCleanVoltageKV: limiting.cleanVoltageKV,
+      gaps,
+      message:
+        level === "CAUTION"
+          ? "near spark-over — find the real limit on the bench"
+          : level === "LIKELY SPARK"
+            ? "gap field approaches uniform-field breakdown; space charge cannot stabilize beyond that"
+            : "below the screening thresholds — not a certified safe voltage",
+    };
+  }
+  const pause = () => new Promise((r) => setTimeout(r, 0));
+  const now = () => (typeof performance !== "undefined" ? performance.now() : Date.now());
 
-/* Uniform square cells. Every spacing divides 1 mm, so integer-mm electrode edges lie
+  /* Uniform square cells. Every spacing divides 1 mm, so integer-mm electrode edges lie
    exactly on cell faces (true for the v3 and 1-stage test geometries); other values
    are staircased to the nearest cell centre, an O(h) geometric error. */
-const grids={coarse:2e-3,fine:1e-3,finer:5e-4,finest:2.5e-4};
+  const grids = { coarse: 2e-3, fine: 1e-3, finer: 5e-4, finest: 2.5e-4 };
 
-/* Embedded analytic near-tip model (replaces the old one-cell source + h-dependent factor).
+  /* Embedded analytic near-tip model (replaces the old one-cell source + h-dependent factor).
    ASSUMPTIONS (all constants listed here):
    - The emitter's inward leading edge (corner at r=R, z=stage position) is a ring edge of
      tip radius a = p.tip. Inside a FIXED PHYSICAL radius rs=SAMPLING_RADIUS around that
@@ -66,296 +127,1151 @@ const grids={coarse:2e-3,fine:1e-3,finer:5e-4,finest:2.5e-4};
    that physical disk equals the inner-model current. No constant here was fitted to
    measured voltage, current, thrust or speed. rs is a modelling choice; its sensitivity
    is reported in numerical-results.json. */
-/* rs=3 mm: rs=2 mm was tried first and FAILED the mesh criterion (1-stage 22 kV current
+  /* rs=3 mm: rs=2 mm was tried first and FAILED the mesh criterion (1-stage 22 kV current
    changed 16% from 0.5 to 0.25 mm; onset error from the re-entrant corner singularity,
    observed order ~1.3). rs is chosen for numerical resolvability (3 interactive cells), not
    fitted to data; predictions change strongly with rs (see numerical-results.json). */
-const SAMPLING_RADIUS=3e-3,SECTOR=1.5*Math.PI,ARC_POINTS=96;
-function drop(K,a,E0,rs){
- if(!(K>0))return a*E0*Math.log(rs/a);
- const B=a*a*(E0*E0-K);
- const P=r=>{const s=Math.sqrt(K*r*r+B);if(B>0){const sb=Math.sqrt(B);return s-sb*Math.log((sb+s)/r);}if(B<0){const sb=Math.sqrt(-B);return s-sb*Math.atan(s/sb);}return s;};
- return P(rs)-P(a);
-}
-function solveK(dV,a,E0,rs){
- if(!(dV>drop(0,a,E0,rs)))return 0;
- let lo=0,hi=Math.max(1,4*(dV/rs)**2);while(drop(hi,a,E0,rs)<dV)hi*=4;
- for(let it=0;it<200&&hi-lo>1e-13*hi;it++){const mid=(lo+hi)/2;if(drop(mid,a,E0,rs)<dV)lo=mid;else hi=mid;}
- return (lo+hi)/2;
-}
-// Tip field implied by a given K and drop (used for the Kaptzov residual).
-function tipField(K,dV,a,rs){
- if(drop(K,a,0,rs)>=dV)return 0;
- let lo=0,hi=1e6;while(drop(K,a,hi,rs)<dV)hi*=2;
- for(let it=0;it<200&&hi-lo>1e-13*hi;it++){const mid=(lo+hi)/2;if(drop(K,a,mid,rs)<dV)lo=mid;else hi=mid;}
- return (lo+hi)/2;
-}
-const density=(K,a,E0,r)=>{r=Math.max(r,a);const rE=Math.sqrt((a*E0)**2+K*(r*r-a*a));return EPS*K/rE;};
-const nearTip={samplingRadius:SAMPLING_RADIUS,sectorAngle:SECTOR,arcPoints:ARC_POINTS,drop,solveK,tipField,density};
+  const SAMPLING_RADIUS = 3e-3,
+    SECTOR = 1.5 * Math.PI,
+    ARC_POINTS = 96;
+  function drop(K, a, E0, rs) {
+    if (!(K > 0)) return a * E0 * Math.log(rs / a);
+    const B = a * a * (E0 * E0 - K);
+    const P = (r) => {
+      const s = Math.sqrt(K * r * r + B);
+      if (B > 0) {
+        const sb = Math.sqrt(B);
+        return s - sb * Math.log((sb + s) / r);
+      }
+      if (B < 0) {
+        const sb = Math.sqrt(-B);
+        return s - sb * Math.atan(s / sb);
+      }
+      return s;
+    };
+    return P(rs) - P(a);
+  }
+  function solveK(dV, a, E0, rs) {
+    if (!(dV > drop(0, a, E0, rs))) return 0;
+    let lo = 0,
+      hi = Math.max(1, 4 * (dV / rs) ** 2);
+    while (drop(hi, a, E0, rs) < dV) hi *= 4;
+    for (let it = 0; it < 200 && hi - lo > 1e-13 * hi; it++) {
+      const mid = (lo + hi) / 2;
+      if (drop(mid, a, E0, rs) < dV) lo = mid;
+      else hi = mid;
+    }
+    return (lo + hi) / 2;
+  }
+  // Tip field implied by a given K and drop (used for the Kaptzov residual).
+  function tipField(K, dV, a, rs) {
+    if (drop(K, a, 0, rs) >= dV) return 0;
+    let lo = 0,
+      hi = 1e6;
+    while (drop(K, a, hi, rs) < dV) hi *= 2;
+    for (let it = 0; it < 200 && hi - lo > 1e-13 * hi; it++) {
+      const mid = (lo + hi) / 2;
+      if (drop(K, a, mid, rs) < dV) lo = mid;
+      else hi = mid;
+    }
+    return (lo + hi) / 2;
+  }
+  const density = (K, a, E0, r) => {
+    r = Math.max(r, a);
+    const rE = Math.sqrt((a * E0) ** 2 + K * (r * r - a * a));
+    return (EPS * K) / rE;
+  };
+  const nearTip = {
+    samplingRadius: SAMPLING_RADIUS,
+    sectorAngle: SECTOR,
+    arcPoints: ARC_POINTS,
+    drop,
+    solveK,
+    tipField,
+    density,
+  };
 
-function buildMesh(params,quality,opts={}){
- const p={...defaults,...params},h=grids[quality];if(!h)throw new RangeError('Unknown grid quality '+quality);
- const rs=opts.samplingRadius||SAMPLING_RADIUS;
- const R=p.diameter/2000,end=(p.stages-1)*p.spacing/1000+p.gap/1000+p.collector/1000,Lr=R+0.04,Lz=end+0.13;
- const nr=Math.ceil(Lr/h-1e-6),nz=Math.ceil(Lz/h-1e-6),dr=Lr/nr,dz=Lz/nz,z0=-0.05,N=nr*nz;
- const V=new Float64Array(N),rho=new Float64Array(N),solid=new Uint8Array(N),stage=new Int8Array(N).fill(-1),source=new Int8Array(N).fill(-1),uz=new Float64Array(N),ur=new Float64Array(N),Ez=new Float64Array(N),Er=new Float64Array(N),srcRho=new Float64Array(N);
- for(let j=0;j<nr;j++)for(let i=0;i<nz;i++){
-  const k=j*nz+i,r=(j+0.5)*dr,z=z0+(i+0.5)*dz;
-  for(let s=0;s<p.stages;s++){
-   const a=s*p.spacing/1000;
-   if(r>=R&&r<R+p.wall/1000){
-    if(z>=a-p.emitter/1000&&z<a){solid[k]=1;stage[k]=s;V[k]=p.voltage*1000;}
-    if(z>=a+p.gap/1000&&z<a+(p.gap+p.collector)/1000){solid[k]=2;stage[k]=s;V[k]=0;}
-   }
+  function buildMesh(params, quality, opts = {}) {
+    const p = { ...defaults, ...params },
+      h = grids[quality];
+    if (!h) throw new RangeError("Unknown grid quality " + quality);
+    const rs = opts.samplingRadius || SAMPLING_RADIUS;
+    const R = p.diameter / 2000,
+      end = ((p.stages - 1) * p.spacing) / 1000 + p.gap / 1000 + p.collector / 1000,
+      Lr = R + 0.04,
+      Lz = end + 0.13;
+    const nr = Math.ceil(Lr / h - 1e-6),
+      nz = Math.ceil(Lz / h - 1e-6),
+      dr = Lr / nr,
+      dz = Lz / nz,
+      z0 = -0.05,
+      N = nr * nz;
+    const V = new Float64Array(N),
+      rho = new Float64Array(N),
+      solid = new Uint8Array(N),
+      stage = new Int8Array(N).fill(-1),
+      source = new Int8Array(N).fill(-1),
+      uz = new Float64Array(N),
+      ur = new Float64Array(N),
+      Ez = new Float64Array(N),
+      Er = new Float64Array(N),
+      srcRho = new Float64Array(N);
+    for (let j = 0; j < nr; j++)
+      for (let i = 0; i < nz; i++) {
+        const k = j * nz + i,
+          r = (j + 0.5) * dr,
+          z = z0 + (i + 0.5) * dz;
+        for (let s = 0; s < p.stages; s++) {
+          const a = (s * p.spacing) / 1000;
+          if (r >= R && r < R + p.wall / 1000) {
+            if (z >= a - p.emitter / 1000 && z < a) {
+              solid[k] = 1;
+              stage[k] = s;
+              V[k] = p.voltage * 1000;
+            }
+            if (z >= a + p.gap / 1000 && z < a + (p.gap + p.collector) / 1000) {
+              solid[k] = 2;
+              stage[k] = s;
+              V[k] = 0;
+            }
+          }
+        }
+        if (p.bellmouth && z >= -0.012 && z < -0.004) {
+          const ri = R + 0.008 - Math.sqrt(Math.max(0, 0.008 ** 2 - (z + 0.004) ** 2));
+          if (r >= ri && r <= R + 0.008 + p.wall / 1000) solid[k] = 3;
+        }
+      }
+    const emit = [];
+    for (let s = 0; s < p.stages; s++) {
+      const rc = R,
+        zc = (s * p.spacing) / 1000,
+        cells = [],
+        dist = [];
+      let gas = -1,
+        metal = -1,
+        best = 1e9;
+      for (let j = 0; j < nr; j++)
+        for (let i = 0; i < nz; i++) {
+          const k = j * nz + i,
+            d = Math.hypot((j + 0.5) * dr - rc, z0 + (i + 0.5) * dz - zc);
+          if (d <= rs && !solid[k] && source[k] < 0) {
+            cells.push(k);
+            dist.push(d);
+            source[k] = s;
+            if (d < best) {
+              best = d;
+              gas = k;
+            }
+          }
+        }
+      if (gas < 0) continue;
+      const jm = Math.floor(rc / dr + 0.5),
+        im = Math.floor((zc - z0) / dz - 0.5);
+      metal = jm * nz + im; // metal cell at the corner
+      emit.push({
+        s,
+        rc,
+        zc,
+        gas,
+        metal,
+        cells: Int32Array.from(cells),
+        dist: Float64Array.from(dist),
+        sourceArea: cells.length * dr * dz,
+      });
+    }
+    // Face tables. Conductors (1,2) and far boundaries are Dirichlet AT THE FACE (distance h/2);
+    // the insulating lip (3) and the axis are zero-flux.
+    const fN = new Int32Array(4 * N).fill(-2),
+      fInv = new Float64Array(4 * N),
+      fA = new Float64Array(4 * N),
+      vol = new Float64Array(N);
+    const diag = new Float64Array(N),
+      bconst = new Float64Array(N),
+      cw = new Float64Array(4 * N);
+    for (let j = 0; j < nr; j++)
+      for (let i = 0; i < nz; i++) {
+        const k = j * nz + i;
+        if (solid[k]) continue;
+        vol[k] = (j + 0.5) * dr * dr * dz;
+        const nb = [
+            i < nz - 1 ? k + 1 : -1,
+            i > 0 ? k - 1 : -1,
+            j < nr - 1 ? k + nz : -1,
+            j > 0 ? k - nz : -3,
+          ],
+          d = [dz, dz, dr, dr],
+          A = [(j + 0.5) * dr * dr, (j + 0.5) * dr * dr, (j + 1) * dr * dz, j * dr * dz];
+        for (let f = 0; f < 4; f++) {
+          const n = nb[f],
+            idx = 4 * k + f;
+          if (n === -3) continue;
+          if (n >= 0 && solid[n] === 3) continue;
+          const dirichlet = n < 0 || solid[n] === 1 || solid[n] === 2,
+            inv = dirichlet ? 2 / d[f] : 1 / d[f];
+          fN[idx] = n;
+          fInv[idx] = inv;
+          fA[idx] = A[f];
+          const w = (A[f] * inv) / vol[k];
+          diag[k] += w;
+          if (dirichlet) {
+            if (n >= 0) bconst[k] += w * V[n];
+          } else cw[idx] = w;
+        }
+      }
+    const rJ =
+        (Math.cos(Math.PI / nz) / dz ** 2 + Math.cos(Math.PI / nr) / dr ** 2) /
+        (1 / dz ** 2 + 1 / dr ** 2),
+      omega = 2 / (1 + Math.sqrt(1 - rJ * rJ));
+    return {
+      p,
+      R,
+      end,
+      nr,
+      nz,
+      dr,
+      dz,
+      z0,
+      N,
+      h,
+      V,
+      rho,
+      solid,
+      stage,
+      source,
+      uz,
+      ur,
+      Ez,
+      Er,
+      emit,
+      srcRho,
+      fN,
+      fInv,
+      fA,
+      vol,
+      diag,
+      bconst,
+      cw,
+      omega,
+      rs,
+    };
   }
-  if(p.bellmouth&&z>=-0.012&&z<-0.004){const ri=R+0.008-Math.sqrt(Math.max(0,0.008**2-(z+0.004)**2));if(r>=ri&&r<=R+0.008+p.wall/1000)solid[k]=3;}
- }
- const emit=[];
- for(let s=0;s<p.stages;s++){
-  const rc=R,zc=s*p.spacing/1000,cells=[],dist=[];let gas=-1,metal=-1,best=1e9;
-  for(let j=0;j<nr;j++)for(let i=0;i<nz;i++){const k=j*nz+i,d=Math.hypot((j+0.5)*dr-rc,z0+(i+0.5)*dz-zc);if(d<=rs&&!solid[k]&&source[k]<0){cells.push(k);dist.push(d);source[k]=s;if(d<best){best=d;gas=k;}}}
-  if(gas<0)continue;
-  const jm=Math.floor(rc/dr+0.5),im=Math.floor((zc-z0)/dz-0.5);metal=jm*nz+im; // metal cell at the corner
-  emit.push({s,rc,zc,gas,metal,cells:Int32Array.from(cells),dist:Float64Array.from(dist),sourceArea:cells.length*dr*dz});
- }
- // Face tables. Conductors (1,2) and far boundaries are Dirichlet AT THE FACE (distance h/2);
- // the insulating lip (3) and the axis are zero-flux.
- const fN=new Int32Array(4*N).fill(-2),fInv=new Float64Array(4*N),fA=new Float64Array(4*N),vol=new Float64Array(N);
- const diag=new Float64Array(N),bconst=new Float64Array(N),cw=new Float64Array(4*N);
- for(let j=0;j<nr;j++)for(let i=0;i<nz;i++){
-  const k=j*nz+i;if(solid[k])continue;vol[k]=(j+0.5)*dr*dr*dz;
-  const nb=[i<nz-1?k+1:-1,i>0?k-1:-1,j<nr-1?k+nz:-1,j>0?k-nz:-3],d=[dz,dz,dr,dr],A=[(j+0.5)*dr*dr,(j+0.5)*dr*dr,(j+1)*dr*dz,j*dr*dz];
-  for(let f=0;f<4;f++){const n=nb[f],idx=4*k+f;if(n===-3)continue;if(n>=0&&solid[n]===3)continue;
-   const dirichlet=n<0||solid[n]===1||solid[n]===2,inv=dirichlet?2/d[f]:1/d[f];
-   fN[idx]=n;fInv[idx]=inv;fA[idx]=A[f];const w=A[f]*inv/vol[k];diag[k]+=w;
-   if(dirichlet){if(n>=0)bconst[k]+=w*V[n];}else cw[idx]=w;}
- }
- const rJ=(Math.cos(Math.PI/nz)/dz**2+Math.cos(Math.PI/nr)/dr**2)/(1/dz**2+1/dr**2),omega=2/(1+Math.sqrt(1-rJ*rJ));
- return {p,R,end,nr,nz,dr,dz,z0,N,h,V,rho,solid,stage,source,uz,ur,Ez,Er,emit,srcRho,fN,fInv,fA,vol,diag,bconst,cw,omega,rs};
-}
-// Red-black SOR to a max-update tolerance [V]; returns {update,sweeps}.
-function poisson(m,maxSweeps,tol){
- const {nr,nz,V,rho,solid,diag,bconst,cw,omega}=m;let change=0,s=0;
- for(s=0;s<maxSweeps;s++){change=0;for(let parity=0;parity<2;parity++)for(let j=0;j<nr;j++)for(let i=(j+parity)%2;i<nz;i+=2){const k=j*nz+i;if(solid[k])continue;const b=4*k;
-  let sum=rho[k]/EPS+bconst[k];if(cw[b])sum+=cw[b]*V[k+1];if(cw[b+1])sum+=cw[b+1]*V[k-1];if(cw[b+2])sum+=cw[b+2]*V[k+nz];if(cw[b+3])sum+=cw[b+3]*V[k-nz];
-  const d=omega*(sum/diag[k]-V[k]);V[k]+=d;const ad=d<0?-d:d;if(ad>change)change=ad;}
-  if(change<tol){s++;break;}}
- return {update:change,sweeps:s};
-}
-function fields(m){const {nr,nz,V,Er,Ez,solid,fN,fInv}=m;for(let k=0;k<nr*nz;k++){if(solid[k]){Ez[k]=0;Er[k]=0;continue;}const g=f=>{const n=fN[4*k+f];return n===-2?NaN:(V[k]-(n>=0?V[n]:0))*fInv[4*k+f];};
- const zp=g(0),zm=-g(1),rp=g(2),rm=-g(3);const av=(x,y)=>Number.isNaN(x)?(Number.isNaN(y)?0:y):Number.isNaN(y)?x:(x+y)/2;Ez[k]=av(zp,zm);Er[k]=(4*k+3<fN.length&&fN[4*k+3]===-2&&Math.floor(k/nz)===0)?0:av(rp,rm);}}
-// Face normal drift + gas speed (positive = out of cell k).
-function faceSpeed(m,k,f){const n=m.fN[4*k+f];const ef=(m.V[k]-(n>=0?m.V[n]:0))*m.fInv[4*k+f];let air=0;if(f<2){const u=0.5*(m.uz[k]+(n>=0?m.uz[n]:m.uz[k]));air=f===0?u:-u;}else{const u=0.5*(m.ur[k]+(n>=0?m.ur[n]:m.ur[k]));air=f===2?u:-u;}return {ef,v:m.p.mobility*ef+air};}
-/* Upwind nonlinear Gummel cell solve (div E = rho/eps): aq rho^2 + inSpeed rho = inflow.
+  // Red-black SOR to a max-update tolerance [V]; returns {update,sweeps}.
+  function poisson(m, maxSweeps, tol) {
+    const { nr, nz, V, rho, solid, diag, bconst, cw, omega } = m;
+    let change = 0,
+      s = 0;
+    for (s = 0; s < maxSweeps; s++) {
+      change = 0;
+      for (let parity = 0; parity < 2; parity++)
+        for (let j = 0; j < nr; j++)
+          for (let i = (j + parity) % 2; i < nz; i += 2) {
+            const k = j * nz + i;
+            if (solid[k]) continue;
+            const b = 4 * k;
+            let sum = rho[k] / EPS + bconst[k];
+            if (cw[b]) sum += cw[b] * V[k + 1];
+            if (cw[b + 1]) sum += cw[b + 1] * V[k - 1];
+            if (cw[b + 2]) sum += cw[b + 2] * V[k + nz];
+            if (cw[b + 3]) sum += cw[b + 3] * V[k - nz];
+            const d = omega * (sum / diag[k] - V[k]);
+            V[k] += d;
+            const ad = d < 0 ? -d : d;
+            if (ad > change) change = ad;
+          }
+      if (change < tol) {
+        s++;
+        break;
+      }
+    }
+    return { update: change, sweeps: s };
+  }
+  function fields(m) {
+    const { nr, nz, V, Er, Ez, solid, fN, fInv } = m;
+    for (let k = 0; k < nr * nz; k++) {
+      if (solid[k]) {
+        Ez[k] = 0;
+        Er[k] = 0;
+        continue;
+      }
+      const g = (f) => {
+        const n = fN[4 * k + f];
+        return n === -2 ? NaN : (V[k] - (n >= 0 ? V[n] : 0)) * fInv[4 * k + f];
+      };
+      const zp = g(0),
+        zm = -g(1),
+        rp = g(2),
+        rm = -g(3);
+      const av = (x, y) =>
+        Number.isNaN(x) ? (Number.isNaN(y) ? 0 : y) : Number.isNaN(y) ? x : (x + y) / 2;
+      Ez[k] = av(zp, zm);
+      Er[k] =
+        4 * k + 3 < fN.length && fN[4 * k + 3] === -2 && Math.floor(k / nz) === 0 ? 0 : av(rp, rm);
+    }
+  }
+  // Face normal drift + gas speed (positive = out of cell k).
+  function faceSpeed(m, k, f) {
+    const n = m.fN[4 * k + f];
+    const ef = (m.V[k] - (n >= 0 ? m.V[n] : 0)) * m.fInv[4 * k + f];
+    let air = 0;
+    if (f < 2) {
+      const u = 0.5 * (m.uz[k] + (n >= 0 ? m.uz[n] : m.uz[k]));
+      air = f === 0 ? u : -u;
+    } else {
+      const u = 0.5 * (m.ur[k] + (n >= 0 ? m.ur[n] : m.ur[k]));
+      air = f === 2 ? u : -u;
+    }
+    return { ef, v: m.p.mobility * ef + air };
+  }
+  /* Upwind nonlinear Gummel cell solve (div E = rho/eps): aq rho^2 + inSpeed rho = inflow.
    Gauss-Seidel over all four sweep orderings; returns max |Δrho| / max source rho. */
-function transport(m,cycles,tol=0){
- const {nr,nz,V,rho,solid,source,srcRho,uz,ur,p,fN,fInv,fA,vol}=m,mu=p.mobility;let err=0,ref=1e-30;
- for(let k=0;k<m.N;k++)if(source[k]>=0){rho[k]=srcRho[k];if(srcRho[k]>ref)ref=srcRho[k];}
- for(let c=0;c<cycles;c++){err=0;
-  for(let o=0;o<4;o++){const jr=o&1,ir=o>>1;
-   for(let jj=0;jj<nr;jj++){const j=jr?nr-1-jj:jj;for(let ii=0;ii<nz;ii++){const i=ir?nz-1-ii:ii,k=j*nz+i;
-    if(solid[k]||source[k]>=0)continue;let inSpeed=0,inc=0;
-    for(let f=0;f<4;f++){const idx=4*k+f,n=fN[idx];if(n===-2)continue;let air;
-     if(f<2){const u=0.5*(uz[k]+(n>=0?uz[n]:uz[k]));air=f===0?u:-u;}else{const u=0.5*(ur[k]+(n>=0?ur[n]:ur[k]));air=f===2?u:-u;}
-     const sp=mu*(V[k]-(n>=0?V[n]:0))*fInv[idx]+air;if(sp<0){const q=-sp*fA[idx];inSpeed+=q;if(n>=0&&!solid[n])inc+=q*rho[n];}}
-    const aq=mu/EPS*vol[k],v=inc>0?2*inc/(inSpeed+Math.sqrt(inSpeed*inSpeed+4*aq*inc)):0,d=Math.abs(v-rho[k]);if(d>err)err=d;rho[k]=v;}}
+  function transport(m, cycles, tol = 0) {
+    const { nr, nz, V, rho, solid, source, srcRho, uz, ur, p, fN, fInv, fA, vol } = m,
+      mu = p.mobility;
+    let err = 0,
+      ref = 1e-30;
+    for (let k = 0; k < m.N; k++)
+      if (source[k] >= 0) {
+        rho[k] = srcRho[k];
+        if (srcRho[k] > ref) ref = srcRho[k];
+      }
+    for (let c = 0; c < cycles; c++) {
+      err = 0;
+      for (let o = 0; o < 4; o++) {
+        const jr = o & 1,
+          ir = o >> 1;
+        for (let jj = 0; jj < nr; jj++) {
+          const j = jr ? nr - 1 - jj : jj;
+          for (let ii = 0; ii < nz; ii++) {
+            const i = ir ? nz - 1 - ii : ii,
+              k = j * nz + i;
+            if (solid[k] || source[k] >= 0) continue;
+            let inSpeed = 0,
+              inc = 0;
+            for (let f = 0; f < 4; f++) {
+              const idx = 4 * k + f,
+                n = fN[idx];
+              if (n === -2) continue;
+              let air;
+              if (f < 2) {
+                const u = 0.5 * (uz[k] + (n >= 0 ? uz[n] : uz[k]));
+                air = f === 0 ? u : -u;
+              } else {
+                const u = 0.5 * (ur[k] + (n >= 0 ? ur[n] : ur[k]));
+                air = f === 2 ? u : -u;
+              }
+              const sp = mu * (V[k] - (n >= 0 ? V[n] : 0)) * fInv[idx] + air;
+              if (sp < 0) {
+                const q = -sp * fA[idx];
+                inSpeed += q;
+                if (n >= 0 && !solid[n]) inc += q * rho[n];
+              }
+            }
+            const aq = (mu / EPS) * vol[k],
+              v = inc > 0 ? (2 * inc) / (inSpeed + Math.sqrt(inSpeed * inSpeed + 4 * aq * inc)) : 0,
+              d = Math.abs(v - rho[k]);
+            if (d > err) err = d;
+            rho[k] = v;
+          }
+        }
+      }
+      err /= ref;
+      if (err < tol) break;
+    }
+    return err;
   }
-  err/=ref;if(err<tol)break;}
- return err;
-}
-// Net current (per radian) leaving the gas cells of one source disk.
-function sourceOutflow(m,e){let net=0;for(const k of e.cells){for(let f=0;f<4;f++){const n=m.fN[4*k+f];if(n===-2||(n>=0&&m.source[n]===e.s))continue;const {v}=faceSpeed(m,k,f);const rf=v>=0?m.rho[k]:(n>=0&&!m.solid[n]?m.rho[n]:0);net+=rf*v*m.fA[4*k+f];}}return net;}
-// Conductor-aware bilinear interpolation of cell-centred V (ghost values put conductors at faces).
-function interpV(m,r,z){
- const {nr,nz,dr,dz,z0,V,solid}=m;let x=(z-z0)/dz-0.5,y=r/dr-0.5;if(y<0)y=0;
- const i0=Math.max(0,Math.min(nz-2,Math.floor(x))),j0=Math.max(0,Math.min(nr-2,Math.floor(y))),fx=x-i0,fy=y-j0;
- const id=(j,i)=>j*nz+i,cell=[[j0,i0],[j0,i0+1],[j0+1,i0],[j0+1,i0+1]],val=[];
- for(let c=0;c<4;c++){const [j,i]=cell[c],k=id(j,i);if(!solid[k]){val.push(V[k]);continue;}
-  const pr=id(c<2?j0+1:j0,i),pz=id(j,c%2?i0:i0+1),g=[];
-  if(solid[k]===3){if(!solid[pr])g.push(V[pr]);if(!solid[pz])g.push(V[pz]);val.push(g.length?g.reduce((a,b)=>a+b)/g.length:V[k]);continue;}
-  if(!solid[pr])g.push(2*V[k]-V[pr]);if(!solid[pz])g.push(2*V[k]-V[pz]);val.push(g.length?g.reduce((a,b)=>a+b)/g.length:V[k]);}
- return (1-fy)*((1-fx)*val[0]+fx*val[1])+fy*((1-fx)*val[2]+fx*val[3]);
-}
-function sampleArc(m,e){let s=0;for(let n=0;n<ARC_POINTS;n++){const ph=Math.PI+(n+0.5)*SECTOR/ARC_POINTS;s+=interpV(m,e.rc+m.rs*Math.sin(ph),e.zc+m.rs*Math.cos(ph));}return s/ARC_POINTS;}
-function electricalMetrics(m){
- const {nr,nz,rho,solid,source,fN,fA,vol}=m;let collected=0,escape=0,injected=0,force=0,maxCollector=0;
- for(let k=0;k<nr*nz;k++){if(solid[k])continue;let net=0;
-  for(let f=0;f<4;f++){const idx=4*k+f,n=fN[idx];if(n===-2)continue;const {ef,v}=faceSpeed(m,k,f);
-   const rf=v>=0?rho[k]:(n>=0&&!solid[n]?rho[n]:0),flux=2*Math.PI*rf*v*fA[idx];
-   if(n>=0&&solid[n]===2){collected+=flux;maxCollector=Math.max(maxCollector,Math.abs(ef));}
-   if(n<0)escape+=flux;
-   if(n>=0&&solid[n]===1&&flux>0)escape+=flux;
-   net+=flux;
-   if(f<2)force+=2*Math.PI*rf*ef*(f===0?1:-1)*vol[k]/2; // face-upwind rho times face E_z, integral f_z
+  // Net current (per radian) leaving the gas cells of one source disk.
+  function sourceOutflow(m, e) {
+    let net = 0;
+    for (const k of e.cells) {
+      for (let f = 0; f < 4; f++) {
+        const n = m.fN[4 * k + f];
+        if (n === -2 || (n >= 0 && m.source[n] === e.s)) continue;
+        const { v } = faceSpeed(m, k, f);
+        const rf = v >= 0 ? m.rho[k] : n >= 0 && !m.solid[n] ? m.rho[n] : 0;
+        net += rf * v * m.fA[4 * k + f];
+      }
+    }
+    return net;
   }
-  if(source[k]>=0)injected+=net;
- }
- return {current:collected,escape,injected,thrust:force,collectorField:maxCollector,conservation:Math.abs(injected-collected-escape)/Math.max(injected,1e-30)};
-}
-/* Coupled Poisson / transport / near-tip Kaptzov iteration.
+  // Conductor-aware bilinear interpolation of cell-centred V (ghost values put conductors at faces).
+  function interpV(m, r, z) {
+    const { nr, nz, dr, dz, z0, V, solid } = m;
+    let x = (z - z0) / dz - 0.5,
+      y = r / dr - 0.5;
+    if (y < 0) y = 0;
+    const i0 = Math.max(0, Math.min(nz - 2, Math.floor(x))),
+      j0 = Math.max(0, Math.min(nr - 2, Math.floor(y))),
+      fx = x - i0,
+      fy = y - j0;
+    const id = (j, i) => j * nz + i,
+      cell = [
+        [j0, i0],
+        [j0, i0 + 1],
+        [j0 + 1, i0],
+        [j0 + 1, i0 + 1],
+      ],
+      val = [];
+    for (let c = 0; c < 4; c++) {
+      const [j, i] = cell[c],
+        k = id(j, i);
+      if (!solid[k]) {
+        val.push(V[k]);
+        continue;
+      }
+      const pr = id(c < 2 ? j0 + 1 : j0, i),
+        pz = id(j, c % 2 ? i0 : i0 + 1),
+        g = [];
+      if (solid[k] === 3) {
+        if (!solid[pr]) g.push(V[pr]);
+        if (!solid[pz]) g.push(V[pz]);
+        val.push(g.length ? g.reduce((a, b) => a + b) / g.length : V[k]);
+        continue;
+      }
+      if (!solid[pr]) g.push(2 * V[k] - V[pr]);
+      if (!solid[pz]) g.push(2 * V[k] - V[pz]);
+      val.push(g.length ? g.reduce((a, b) => a + b) / g.length : V[k]);
+    }
+    return (1 - fy) * ((1 - fx) * val[0] + fx * val[1]) + fy * ((1 - fx) * val[2] + fx * val[3]);
+  }
+  function sampleArc(m, e) {
+    let s = 0;
+    for (let n = 0; n < ARC_POINTS; n++) {
+      const ph = Math.PI + ((n + 0.5) * SECTOR) / ARC_POINTS;
+      s += interpV(m, e.rc + m.rs * Math.sin(ph), e.zc + m.rs * Math.cos(ph));
+    }
+    return s / ARC_POINTS;
+  }
+  function electricalMetrics(m) {
+    const { nr, nz, rho, solid, source, fN, fA, vol } = m;
+    let collected = 0,
+      escape = 0,
+      injected = 0,
+      force = 0,
+      maxCollector = 0;
+    for (let k = 0; k < nr * nz; k++) {
+      if (solid[k]) continue;
+      let net = 0;
+      for (let f = 0; f < 4; f++) {
+        const idx = 4 * k + f,
+          n = fN[idx];
+        if (n === -2) continue;
+        const { ef, v } = faceSpeed(m, k, f);
+        const rf = v >= 0 ? rho[k] : n >= 0 && !solid[n] ? rho[n] : 0,
+          flux = 2 * Math.PI * rf * v * fA[idx];
+        if (n >= 0 && solid[n] === 2) {
+          collected += flux;
+          maxCollector = Math.max(maxCollector, Math.abs(ef));
+        }
+        if (n < 0) escape += flux;
+        if (n >= 0 && solid[n] === 1 && flux > 0) escape += flux;
+        net += flux;
+        if (f < 2) force += (2 * Math.PI * rf * ef * (f === 0 ? 1 : -1) * vol[k]) / 2; // face-upwind rho times face E_z, integral f_z
+      }
+      if (source[k] >= 0) injected += net;
+    }
+    return {
+      current: collected,
+      escape,
+      injected,
+      thrust: force,
+      collectorField: maxCollector,
+      conservation: Math.abs(injected - collected - escape) / Math.max(injected, 1e-30),
+    };
+  }
+  /* Coupled Poisson / transport / near-tip Kaptzov iteration.
    Source charge in the physical disk: rho = q_s * rs/max(d,a) (fixed shape, the
    space-charge-limited coaxial 1/r form). The Kaptzov residual in volts,
    r_s = (Vapp - V_s) - drop(K_mesh), with K_mesh from the mesh's net current out of the
    disk, is smooth and decreases monotonically with q_s; it is driven to zero by a
    bracketed secant iteration on ln q_s. Inner Poisson/transport are warm-started. */
-async function electrical(m,st,progress,minOuter=3){
- const {p,emit}=m,Vapp=p.voltage*1000,a=p.tip/1000,E0=peek(a),mu=p.mobility,tol=Math.max(1e-7*Vapp,1e-6),D0=drop(0,a,E0,m.rs);
- const capP=Math.ceil(0.6*Math.max(m.nr,m.nz))+50;let outer=0,pres={update:0},terr=0;
- const setSrc=()=>{for(const e of emit){const s=e.s;for(let c=0;c<e.cells.length;c++)m.srcRho[e.cells[c]]=st.q[s]*m.rs/Math.max(e.dist[c],a);}};
- const resid=e=>{const dV=Vapp-sampleArc(m,e),Im=sourceOutflow(m,e),Km=Math.max(Im,0)/(SECTOR*EPS*mu*e.rc);st.dV[e.s]=dV;st.Im[e.s]=Im;return dV-drop(Km,a,E0,m.rs);};
- let worst=Infinity,closings=0;
- for(outer=0;outer<st.maxOuter;outer++){
-  setSrc();terr=transport(m,8,1e-5);pres=poisson(m,capP,tol);
-  worst=0;for(const e of emit){const s=e.s;st.r[s]=resid(e);if(st.q[s]>0)worst=Math.max(worst,Math.abs(st.r[s])/D0);}
-  // Converged check BEFORE any update (a secant step on ~zero residuals is noise-driven).
-  if(outer>=minOuter&&worst<1e-4&&pres.update<tol*5&&terr<1e-5){
-   // Tight closing solve with this q; accept only if the residual stays converged.
-   setSrc();for(let n=0;n<3;n++){terr=transport(m,40,1e-7);pres=poisson(m,10*capP,tol);}
-   let w2=0;for(const e of emit){const s=e.s;st.r[s]=resid(e);if(st.q[s]>0)w2=Math.max(w2,Math.abs(st.r[s])/D0);}
-   closings++;if(w2<3e-4||closings>=5)break;worst=w2;
+  async function electrical(m, st, progress, minOuter = 3) {
+    const { p, emit } = m,
+      Vapp = p.voltage * 1000,
+      a = p.tip / 1000,
+      E0 = peek(a),
+      mu = p.mobility,
+      tol = Math.max(1e-7 * Vapp, 1e-6),
+      D0 = drop(0, a, E0, m.rs);
+    const capP = Math.ceil(0.6 * Math.max(m.nr, m.nz)) + 50;
+    let outer = 0,
+      pres = { update: 0 },
+      terr = 0;
+    const setSrc = () => {
+      for (const e of emit) {
+        const s = e.s;
+        for (let c = 0; c < e.cells.length; c++)
+          m.srcRho[e.cells[c]] = (st.q[s] * m.rs) / Math.max(e.dist[c], a);
+      }
+    };
+    const resid = (e) => {
+      const dV = Vapp - sampleArc(m, e),
+        Im = sourceOutflow(m, e),
+        Km = Math.max(Im, 0) / (SECTOR * EPS * mu * e.rc);
+      st.dV[e.s] = dV;
+      st.Im[e.s] = Im;
+      return dV - drop(Km, a, E0, m.rs);
+    };
+    let worst = Infinity,
+      closings = 0;
+    for (outer = 0; outer < st.maxOuter; outer++) {
+      setSrc();
+      terr = transport(m, 8, 1e-5);
+      pres = poisson(m, capP, tol);
+      worst = 0;
+      for (const e of emit) {
+        const s = e.s;
+        st.r[s] = resid(e);
+        if (st.q[s] > 0) worst = Math.max(worst, Math.abs(st.r[s]) / D0);
+      }
+      // Converged check BEFORE any update (a secant step on ~zero residuals is noise-driven).
+      if (outer >= minOuter && worst < 1e-4 && pres.update < tol * 5 && terr < 1e-5) {
+        // Tight closing solve with this q; accept only if the residual stays converged.
+        setSrc();
+        for (let n = 0; n < 3; n++) {
+          terr = transport(m, 40, 1e-7);
+          pres = poisson(m, 10 * capP, tol);
+        }
+        let w2 = 0;
+        for (const e of emit) {
+          const s = e.s;
+          st.r[s] = resid(e);
+          if (st.q[s] > 0) w2 = Math.max(w2, Math.abs(st.r[s]) / D0);
+        }
+        closings++;
+        if (w2 < 3e-4 || closings >= 5) break;
+        worst = w2;
+      }
+      for (const e of emit) {
+        const s = e.s;
+        const r = st.r[s];
+        if (st.q[s] === 0) continue;
+        const x = Math.log(st.q[s]);
+        if (r > 0) st.lo[s] = x;
+        else st.hi[s] = x;
+        let xn =
+          Number.isFinite(st.rPrev[s]) && r !== st.rPrev[s]
+            ? x - (r * (x - st.xPrev[s])) / (r - st.rPrev[s])
+            : x + (r > 0 ? 0.7 : -0.7);
+        xn = Math.max(x - 1, Math.min(x + 1, xn));
+        if (
+          Number.isFinite(st.lo[s]) &&
+          Number.isFinite(st.hi[s]) &&
+          (xn <= Math.min(st.lo[s], st.hi[s]) || xn >= Math.max(st.lo[s], st.hi[s]))
+        )
+          xn = (st.lo[s] + st.hi[s]) / 2;
+        st.lo[s] -= 0.01;
+        st.hi[s] += 0.01; // brackets slowly widen: inner solves and other stages move
+        st.xPrev[s] = x;
+        st.rPrev[s] = r;
+        st.q[s] = Math.exp(xn);
+      }
+      if (outer % 5 === 0) {
+        progress(outer);
+        await pause();
+      }
+    }
+    // Report true residuals of the accepted q (no further update).
+    setSrc();
+    terr = transport(m, 40, 1e-7);
+    fields(m);
+    let kap = 0,
+      rmax = 0;
+    for (const e of emit) {
+      const s = e.s;
+      if (st.q[s] === 0) continue;
+      const r = resid(e),
+        Km = Math.max(st.Im[s], 0) / (SECTOR * EPS * mu * e.rc);
+      rmax = Math.max(rmax, Math.abs(r) / D0);
+      kap = Math.max(kap, Math.abs(tipField(Km, st.dV[s], a, m.rs) / E0 - 1));
+      st.Ik[s] = SECTOR * EPS * mu * solveK(st.dV[s], a, E0, m.rs) * e.rc;
+    }
+    return {
+      outer: outer + 1,
+      poissonUpdate: pres.update,
+      transportResidual: terr,
+      kaptzov: kap,
+      voltResidual: rmax,
+      converged: outer < st.maxOuter && kap < 0.01 && pres.update < tol * 10 && terr < 1e-5,
+    };
   }
-  for(const e of emit){const s=e.s;const r=st.r[s];if(st.q[s]===0)continue;
-   const x=Math.log(st.q[s]);if(r>0)st.lo[s]=x;else st.hi[s]=x;
-   let xn=Number.isFinite(st.rPrev[s])&&r!==st.rPrev[s]?x-r*(x-st.xPrev[s])/(r-st.rPrev[s]):x+(r>0?0.7:-0.7);
-   xn=Math.max(x-1,Math.min(x+1,xn));if(Number.isFinite(st.lo[s])&&Number.isFinite(st.hi[s])&&(xn<=Math.min(st.lo[s],st.hi[s])||xn>=Math.max(st.lo[s],st.hi[s])))xn=(st.lo[s]+st.hi[s])/2;
-   st.lo[s]-=0.01;st.hi[s]+=0.01; // brackets slowly widen: inner solves and other stages move
-   st.xPrev[s]=x;st.rPrev[s]=r;st.q[s]=Math.exp(xn);}
-  if(outer%5===0){progress(outer);await pause();}
- }
- // Report true residuals of the accepted q (no further update).
- setSrc();terr=transport(m,40,1e-7);fields(m);
- let kap=0,rmax=0;for(const e of emit){const s=e.s;if(st.q[s]===0)continue;const r=resid(e),Km=Math.max(st.Im[s],0)/(SECTOR*EPS*mu*e.rc);rmax=Math.max(rmax,Math.abs(r)/D0);kap=Math.max(kap,Math.abs(tipField(Km,st.dV[s],a,m.rs)/E0-1));st.Ik[s]=SECTOR*EPS*mu*solveK(st.dV[s],a,E0,m.rs)*e.rc;}
- return {outer:outer+1,poissonUpdate:pres.update,transportResidual:terr,kaptzov:kap,voltResidual:rmax,converged:outer<st.maxOuter&&kap<0.01&&pres.update<tol*10&&terr<1e-5};
-}
-/* Staggered finite-volume axisymmetric pressure projection; open pressure=0 far boundaries.
+  /* Staggered finite-volume axisymmetric pressure projection; open pressure=0 far boundaries.
    Runs in PHYSICAL time until the area-mean exit speed changes <2% over the last 20% of the
    elapsed time (and t >= minimum window), or until an explicit time / wall-clock cap. */
-async function fluid(m,opt,notify){
- const {nz,nr,N,dr,dz,solid,rho,Ez,Er}=m,W=nz+1,U=new Float64Array(nr*W),B=new Float64Array((nr+1)*nz),u2=new Float64Array(U.length),b2=new Float64Array(B.length),P=new Float64Array(N),rhs=new Float64Array(N),rhoAir=AIR;
- const nu=NU+m.p.eddy,fluidCell=k=>k>=0&&k<N&&!solid[k];let time=0,maxDiv=0,steps=0;
- const iExit=Math.round((m.end+0.002-m.z0)/dz),flowLength=m.end+0.012;
- const iIn=Math.max(1,Math.round((-m.p.emitter/1000-0.001-m.z0)/dz));
- const exitMean=()=>{let s=0,ar=0;for(let j=0;j<nr;j++){if((j+0.5)*dr>=m.R)break;const da=(j+0.5)*dr*dr;s+=U[j*W+iExit]*da;ar+=da;}return s/Math.max(ar,1e-30);};
- const tMax=opt.flowMaxTime,minBase=opt.flowMinTime,wall0=now(),hist=[];let tMin=minBase,change=Infinity,reason='time cap',nextRec=0,recDt=Math.max(5e-4,tMax/4000);
- const pOmega=Math.min(1.9,m.omega),pSweeps=opt.pressureSweeps||24;
- const fz=new Float64Array(N),fr=new Float64Array(N);for(let k=0;k<N;k++){fz[k]=rho[k]*Ez[k];fr[k]=rho[k]*Er[k];}
- while(time<tMax){
- let vmax=0.1;for(const v of U)vmax=Math.max(vmax,Math.abs(v));for(const v of B)vmax=Math.max(vmax,Math.abs(v));
- const dt=Math.min(0.0015,0.24*Math.min(dr,dz)/vmax,0.15*Math.min(dr,dz)**2/nu,tMax-time+1e-12);time+=dt;steps++;
- const uc=(j,i)=>U[Math.max(0,Math.min(nr-1,j))*W+Math.max(0,Math.min(nz,i))];
- const bc=(j,i)=>B[Math.max(0,Math.min(nr,j))*nz+Math.max(0,Math.min(nz-1,i))];
- for(let j=0;j<nr;j++)for(let i=0;i<=nz;i++){
-  const k=j*W+i,l=j*nz+i-1,r=j*nz+i;
-  if((i>0&&!fluidCell(l))||(i<nz&&!fluidCell(r))){u2[k]=0;continue;}
-  const u=U[k],v=(bc(j,i-1)+bc(j+1,i-1)+bc(j,i)+bc(j+1,i))/4,rad=(j+0.5)*dr;
-  const duz=u>=0?(u-uc(j,i-1))/dz:(uc(j,i+1)-u)/dz,dur=v>=0?(u-uc(j-1,i))/dr:(uc(j+1,i)-u)/dr;
-  const lap=(uc(j,i+1)-2*u+uc(j,i-1))/dz**2+(uc(j+1,i)-2*u+uc(j-1,i))/dr**2+(uc(j+1,i)-uc(j-1,i))/(2*dr*rad);
-  const f=i===0?fz[r]:i===nz?fz[l]:(fz[l]+fz[r])/2;
-  u2[k]=u+dt*(-u*duz-v*dur+nu*lap+f/rhoAir);
- }
- for(let j=0;j<=nr;j++)for(let i=0;i<nz;i++){
-  const k=j*nz+i,l=k-nz,r=k;if(j===0||(j>0&&!fluidCell(l))||(j<nr&&!fluidCell(r))){b2[k]=0;continue;}
-  const v=B[k],u=(uc(j-1,i)+uc(j-1,i+1)+uc(j,i)+uc(j,i+1))/4,rad=j*dr;
-  const dvz=u>=0?(v-bc(j,i-1))/dz:(bc(j,i+1)-v)/dz,dvr=v>=0?(v-bc(j-1,i))/dr:(bc(j+1,i)-v)/dr;
-  const lap=(bc(j,i+1)-2*v+bc(j,i-1))/dz**2+(bc(j+1,i)-2*v+bc(j-1,i))/dr**2+(bc(j+1,i)-bc(j-1,i))/(2*dr*rad)-v/rad**2;
-  const f=j===nr?fr[l]:(fr[l]+fr[r])/2;
-  b2[k]=v+dt*(-u*dvz-v*dvr+nu*lap+f/rhoAir);
- }
- for(let j=0;j<nr;j++)for(let i=0;i<nz;i++){const k=j*nz+i;rhs[k]=((u2[j*W+i+1]-u2[j*W+i])/dz+((j+1)*b2[(j+1)*nz+i]-j*b2[j*nz+i])/((j+0.5)*dr))*rhoAir/dt;}
- for(let it=0;it<pSweeps;it++)for(let parity=0;parity<2;parity++)for(let j=0;j<nr;j++){const ap=(j+1)/(j+0.5)/dr**2,am=j/(j+0.5)/dr**2,az=1/dz**2;for(let i=(j+parity)%2;i<nz;i+=2){const k=j*nz+i;if(solid[k]){P[k]=0;continue;}let sum=-rhs[k],den=0,n;
-  n=i<nz-1?k+1:-1;if(n<0||!solid[n]){if(n>=0)sum+=az*P[n];den+=az;}
-  n=i>0?k-1:-1;if(n<0||!solid[n]){if(n>=0)sum+=az*P[n];den+=az;}
-  n=j<nr-1?k+nz:-1;if(n<0||!solid[n]){if(n>=0)sum+=ap*P[n];den+=ap;}
-  if(j>0){n=k-nz;if(!solid[n]){sum+=am*P[n];den+=am;}}
-  P[k]+=pOmega*(sum/den-P[k]);
- }}
- for(let j=0;j<nr;j++)for(let i=0;i<=nz;i++){const k=j*W+i,l=j*nz+i-1,r=j*nz+i;if((i>0&&solid[l])||(i<nz&&solid[r])){U[k]=0;continue;}U[k]=u2[k]-dt/rhoAir*((i<nz?P[r]:0)-(i>0?P[l]:0))/dz;}
- for(let j=0;j<=nr;j++)for(let i=0;i<nz;i++){const k=j*nz+i;if(j===0||(j>0&&solid[k-nz])||(j<nr&&solid[k])){B[k]=0;continue;}B[k]=b2[k]-dt/rhoAir*((j<nr?P[k]:0)-(j>0?P[k-nz]:0))/dr;}
- if(time>=nextRec){nextRec=time+recDt;const u=exitMean();hist.push([time,u]);
-  tMin=Math.max(minBase,Math.abs(u)>1e-3?8*flowLength/Math.abs(u):minBase); // >=8 through-flow times
-  if(time>=tMin&&hist.length%5===0){let lo=Infinity,hi=-Infinity,s=0,c=0;for(let q=hist.length-1;q>=0&&hist[q][0]>=0.8*time;q--){const x=hist[q][1];lo=Math.min(lo,x);hi=Math.max(hi,x);s+=x;c++;}
-   const mean=s/c;change=(hi-lo)/Math.max(Math.abs(mean),1e-30);if(c>=10&&Math.abs(mean)>1e-3&&change<0.02){reason='steady';break;}}
-  if(opt.flowWallMs&&now()-wall0>opt.flowWallMs){reason='wall-clock cap';break;}}
- if(steps%40===0){notify(Math.min(1,time/tMax));await pause();}
- }
- // final window measure (also when capped)
- {let lo=Infinity,hi=-Infinity,s=0,c=0;for(let q=hist.length-1;q>=0&&hist[q][0]>=0.8*time;q--){const x=hist[q][1];lo=Math.min(lo,x);hi=Math.max(hi,x);s+=x;c++;}change=c?(hi-lo)/Math.max(Math.abs(s/c),1e-30):Infinity;}
- for(let j=0;j<nr;j++)for(let i=0;i<nz;i++){const k=j*nz+i;m.uz[k]=(U[j*W+i]+U[j*W+i+1])/2;m.ur[k]=(B[j*nz+i]+B[(j+1)*nz+i])/2;const div=(U[j*W+i+1]-U[j*W+i])/dz+((j+1)*B[(j+1)*nz+i]-j*B[j*nz+i])/((j+0.5)*dr);if(!solid[k])maxDiv=Math.max(maxDiv,Math.abs(div));}
- let mean=0,area=0,peak=0;for(let j=0;j<nr;j++){if((j+0.5)*dr>=m.R)break;const k=j*nz+iExit,da=(j+0.5)*dr*dr;mean+=U[j*W+iExit]*da;area+=da;if(!solid[k])peak=Math.max(peak,Math.hypot(U[j*W+iExit],m.ur[k]));}
- mean/=Math.max(area,1e-30);
- let inMean=0,inArea=0;for(let j=0;j<nr;j++){if((j+0.5)*dr>=m.R)break;const da=(j+0.5)*dr*dr;inMean+=U[j*W+iIn]*da;inArea+=da;}inMean/=Math.max(inArea,1e-30);const boreArea=Math.PI*m.R*m.R;
- const uf=hist.length?hist[hist.length-1][1]:0;let tau=null;if(Math.abs(uf)>1e-6)for(const [t,u] of hist)if(u>=(1-Math.exp(-1))*uf){tau=t;break;}
- const stride=Math.max(1,Math.ceil(hist.length/400)),history=hist.filter((_,i)=>i%stride===0||i===hist.length-1);
- return {fluidTime:time,flowSteps:steps,maxDivergence:maxDiv,relativeDivergence:maxDiv*Math.min(dr,dz)/Math.max(Math.abs(mean),1e-3),meanSpeed:mean,peakSpeed:Math.max(peak,Math.abs(mean)),inletSpeed:inMean,flowRate:mean*boreArea,inletFlowRate:inMean*boreArea,flowSteady:reason==='steady',flowStopReason:reason,flowWindowChange:change,flowMinTime:tMin,flowMaxTime:tMax,flowTimeConstant:tau,flowHistory:history,flowWallMs:now()-wall0};
-}
-/* HEADLESS grid-study option: options.prescribedFlow = {z0,dz,dr,nz,nr,uz,ur}, a fixed physical
+  async function fluid(m, opt, notify) {
+    const { nz, nr, N, dr, dz, solid, rho, Ez, Er } = m,
+      W = nz + 1,
+      U = new Float64Array(nr * W),
+      B = new Float64Array((nr + 1) * nz),
+      u2 = new Float64Array(U.length),
+      b2 = new Float64Array(B.length),
+      P = new Float64Array(N),
+      rhs = new Float64Array(N),
+      rhoAir = AIR;
+    const nu = NU + m.p.eddy,
+      fluidCell = (k) => k >= 0 && k < N && !solid[k];
+    let time = 0,
+      maxDiv = 0,
+      steps = 0;
+    const iExit = Math.round((m.end + 0.002 - m.z0) / dz),
+      flowLength = m.end + 0.012;
+    const iIn = Math.max(1, Math.round((-m.p.emitter / 1000 - 0.001 - m.z0) / dz));
+    const exitMean = () => {
+      let s = 0,
+        ar = 0;
+      for (let j = 0; j < nr; j++) {
+        if ((j + 0.5) * dr >= m.R) break;
+        const da = (j + 0.5) * dr * dr;
+        s += U[j * W + iExit] * da;
+        ar += da;
+      }
+      return s / Math.max(ar, 1e-30);
+    };
+    const tMax = opt.flowMaxTime,
+      minBase = opt.flowMinTime,
+      wall0 = now(),
+      hist = [];
+    let tMin = minBase,
+      change = Infinity,
+      reason = "time cap",
+      nextRec = 0,
+      recDt = Math.max(5e-4, tMax / 4000);
+    const pOmega = Math.min(1.9, m.omega),
+      pSweeps = opt.pressureSweeps || 24;
+    const fz = new Float64Array(N),
+      fr = new Float64Array(N);
+    for (let k = 0; k < N; k++) {
+      fz[k] = rho[k] * Ez[k];
+      fr[k] = rho[k] * Er[k];
+    }
+    while (time < tMax) {
+      let vmax = 0.1;
+      for (const v of U) vmax = Math.max(vmax, Math.abs(v));
+      for (const v of B) vmax = Math.max(vmax, Math.abs(v));
+      const dt = Math.min(
+        0.0015,
+        (0.24 * Math.min(dr, dz)) / vmax,
+        (0.15 * Math.min(dr, dz) ** 2) / nu,
+        tMax - time + 1e-12,
+      );
+      time += dt;
+      steps++;
+      const uc = (j, i) => U[Math.max(0, Math.min(nr - 1, j)) * W + Math.max(0, Math.min(nz, i))];
+      const bc = (j, i) => B[Math.max(0, Math.min(nr, j)) * nz + Math.max(0, Math.min(nz - 1, i))];
+      for (let j = 0; j < nr; j++)
+        for (let i = 0; i <= nz; i++) {
+          const k = j * W + i,
+            l = j * nz + i - 1,
+            r = j * nz + i;
+          if ((i > 0 && !fluidCell(l)) || (i < nz && !fluidCell(r))) {
+            u2[k] = 0;
+            continue;
+          }
+          const u = U[k],
+            v = (bc(j, i - 1) + bc(j + 1, i - 1) + bc(j, i) + bc(j + 1, i)) / 4,
+            rad = (j + 0.5) * dr;
+          const duz = u >= 0 ? (u - uc(j, i - 1)) / dz : (uc(j, i + 1) - u) / dz,
+            dur = v >= 0 ? (u - uc(j - 1, i)) / dr : (uc(j + 1, i) - u) / dr;
+          const lap =
+            (uc(j, i + 1) - 2 * u + uc(j, i - 1)) / dz ** 2 +
+            (uc(j + 1, i) - 2 * u + uc(j - 1, i)) / dr ** 2 +
+            (uc(j + 1, i) - uc(j - 1, i)) / (2 * dr * rad);
+          const f = i === 0 ? fz[r] : i === nz ? fz[l] : (fz[l] + fz[r]) / 2;
+          u2[k] = u + dt * (-u * duz - v * dur + nu * lap + f / rhoAir);
+        }
+      for (let j = 0; j <= nr; j++)
+        for (let i = 0; i < nz; i++) {
+          const k = j * nz + i,
+            l = k - nz,
+            r = k;
+          if (j === 0 || (j > 0 && !fluidCell(l)) || (j < nr && !fluidCell(r))) {
+            b2[k] = 0;
+            continue;
+          }
+          const v = B[k],
+            u = (uc(j - 1, i) + uc(j - 1, i + 1) + uc(j, i) + uc(j, i + 1)) / 4,
+            rad = j * dr;
+          const dvz = u >= 0 ? (v - bc(j, i - 1)) / dz : (bc(j, i + 1) - v) / dz,
+            dvr = v >= 0 ? (v - bc(j - 1, i)) / dr : (bc(j + 1, i) - v) / dr;
+          const lap =
+            (bc(j, i + 1) - 2 * v + bc(j, i - 1)) / dz ** 2 +
+            (bc(j + 1, i) - 2 * v + bc(j - 1, i)) / dr ** 2 +
+            (bc(j + 1, i) - bc(j - 1, i)) / (2 * dr * rad) -
+            v / rad ** 2;
+          const f = j === nr ? fr[l] : (fr[l] + fr[r]) / 2;
+          b2[k] = v + dt * (-u * dvz - v * dvr + nu * lap + f / rhoAir);
+        }
+      for (let j = 0; j < nr; j++)
+        for (let i = 0; i < nz; i++) {
+          const k = j * nz + i;
+          rhs[k] =
+            (((u2[j * W + i + 1] - u2[j * W + i]) / dz +
+              ((j + 1) * b2[(j + 1) * nz + i] - j * b2[j * nz + i]) / ((j + 0.5) * dr)) *
+              rhoAir) /
+            dt;
+        }
+      for (let it = 0; it < pSweeps; it++)
+        for (let parity = 0; parity < 2; parity++)
+          for (let j = 0; j < nr; j++) {
+            const ap = (j + 1) / (j + 0.5) / dr ** 2,
+              am = j / (j + 0.5) / dr ** 2,
+              az = 1 / dz ** 2;
+            for (let i = (j + parity) % 2; i < nz; i += 2) {
+              const k = j * nz + i;
+              if (solid[k]) {
+                P[k] = 0;
+                continue;
+              }
+              let sum = -rhs[k],
+                den = 0,
+                n;
+              n = i < nz - 1 ? k + 1 : -1;
+              if (n < 0 || !solid[n]) {
+                if (n >= 0) sum += az * P[n];
+                den += az;
+              }
+              n = i > 0 ? k - 1 : -1;
+              if (n < 0 || !solid[n]) {
+                if (n >= 0) sum += az * P[n];
+                den += az;
+              }
+              n = j < nr - 1 ? k + nz : -1;
+              if (n < 0 || !solid[n]) {
+                if (n >= 0) sum += ap * P[n];
+                den += ap;
+              }
+              if (j > 0) {
+                n = k - nz;
+                if (!solid[n]) {
+                  sum += am * P[n];
+                  den += am;
+                }
+              }
+              P[k] += pOmega * (sum / den - P[k]);
+            }
+          }
+      for (let j = 0; j < nr; j++)
+        for (let i = 0; i <= nz; i++) {
+          const k = j * W + i,
+            l = j * nz + i - 1,
+            r = j * nz + i;
+          if ((i > 0 && solid[l]) || (i < nz && solid[r])) {
+            U[k] = 0;
+            continue;
+          }
+          U[k] = u2[k] - ((dt / rhoAir) * ((i < nz ? P[r] : 0) - (i > 0 ? P[l] : 0))) / dz;
+        }
+      for (let j = 0; j <= nr; j++)
+        for (let i = 0; i < nz; i++) {
+          const k = j * nz + i;
+          if (j === 0 || (j > 0 && solid[k - nz]) || (j < nr && solid[k])) {
+            B[k] = 0;
+            continue;
+          }
+          B[k] = b2[k] - ((dt / rhoAir) * ((j < nr ? P[k] : 0) - (j > 0 ? P[k - nz] : 0))) / dr;
+        }
+      if (time >= nextRec) {
+        nextRec = time + recDt;
+        const u = exitMean();
+        hist.push([time, u]);
+        tMin = Math.max(minBase, Math.abs(u) > 1e-3 ? (8 * flowLength) / Math.abs(u) : minBase); // >=8 through-flow times
+        if (time >= tMin && hist.length % 5 === 0) {
+          let lo = Infinity,
+            hi = -Infinity,
+            s = 0,
+            c = 0;
+          for (let q = hist.length - 1; q >= 0 && hist[q][0] >= 0.8 * time; q--) {
+            const x = hist[q][1];
+            lo = Math.min(lo, x);
+            hi = Math.max(hi, x);
+            s += x;
+            c++;
+          }
+          const mean = s / c;
+          change = (hi - lo) / Math.max(Math.abs(mean), 1e-30);
+          if (c >= 10 && Math.abs(mean) > 1e-3 && change < 0.02) {
+            reason = "steady";
+            break;
+          }
+        }
+        if (opt.flowWallMs && now() - wall0 > opt.flowWallMs) {
+          reason = "wall-clock cap";
+          break;
+        }
+      }
+      if (steps % 40 === 0) {
+        notify(Math.min(1, time / tMax));
+        await pause();
+      }
+    }
+    // final window measure (also when capped)
+    {
+      let lo = Infinity,
+        hi = -Infinity,
+        s = 0,
+        c = 0;
+      for (let q = hist.length - 1; q >= 0 && hist[q][0] >= 0.8 * time; q--) {
+        const x = hist[q][1];
+        lo = Math.min(lo, x);
+        hi = Math.max(hi, x);
+        s += x;
+        c++;
+      }
+      change = c ? (hi - lo) / Math.max(Math.abs(s / c), 1e-30) : Infinity;
+    }
+    for (let j = 0; j < nr; j++)
+      for (let i = 0; i < nz; i++) {
+        const k = j * nz + i;
+        m.uz[k] = (U[j * W + i] + U[j * W + i + 1]) / 2;
+        m.ur[k] = (B[j * nz + i] + B[(j + 1) * nz + i]) / 2;
+        const div =
+          (U[j * W + i + 1] - U[j * W + i]) / dz +
+          ((j + 1) * B[(j + 1) * nz + i] - j * B[j * nz + i]) / ((j + 0.5) * dr);
+        if (!solid[k]) maxDiv = Math.max(maxDiv, Math.abs(div));
+      }
+    let mean = 0,
+      area = 0,
+      peak = 0;
+    for (let j = 0; j < nr; j++) {
+      if ((j + 0.5) * dr >= m.R) break;
+      const k = j * nz + iExit,
+        da = (j + 0.5) * dr * dr;
+      mean += U[j * W + iExit] * da;
+      area += da;
+      if (!solid[k]) peak = Math.max(peak, Math.hypot(U[j * W + iExit], m.ur[k]));
+    }
+    mean /= Math.max(area, 1e-30);
+    let inMean = 0,
+      inArea = 0;
+    for (let j = 0; j < nr; j++) {
+      if ((j + 0.5) * dr >= m.R) break;
+      const da = (j + 0.5) * dr * dr;
+      inMean += U[j * W + iIn] * da;
+      inArea += da;
+    }
+    inMean /= Math.max(inArea, 1e-30);
+    const boreArea = Math.PI * m.R * m.R;
+    const uf = hist.length ? hist[hist.length - 1][1] : 0;
+    let tau = null;
+    if (Math.abs(uf) > 1e-6)
+      for (const [t, u] of hist)
+        if (u >= (1 - Math.exp(-1)) * uf) {
+          tau = t;
+          break;
+        }
+    const stride = Math.max(1, Math.ceil(hist.length / 400)),
+      history = hist.filter((_, i) => i % stride === 0 || i === hist.length - 1);
+    return {
+      fluidTime: time,
+      flowSteps: steps,
+      maxDivergence: maxDiv,
+      relativeDivergence: (maxDiv * Math.min(dr, dz)) / Math.max(Math.abs(mean), 1e-3),
+      meanSpeed: mean,
+      peakSpeed: Math.max(peak, Math.abs(mean)),
+      inletSpeed: inMean,
+      flowRate: mean * boreArea,
+      inletFlowRate: inMean * boreArea,
+      flowSteady: reason === "steady",
+      flowStopReason: reason,
+      flowWindowChange: change,
+      flowMinTime: tMin,
+      flowMaxTime: tMax,
+      flowTimeConstant: tau,
+      flowHistory: history,
+      flowWallMs: now() - wall0,
+    };
+  }
+  /* HEADLESS grid-study option: options.prescribedFlow = {z0,dz,dr,nz,nr,uz,ur}, a fixed physical
    cell-centred velocity field (index j*nz+i, r=(j+0.5)dr, z=z0+(i+0.5)dz) - e.g. the steady 1 mm
    Navier-Stokes field - bilinearly interpolated onto this electrical mesh (clamped within the half
    cell at the domain edge; zero inside solids). Lets every grid level see identical gas drift.
    It is NOT a refined flow solution. */
-function applyPrescribedFlow(m,f){
- const bad=msg=>{throw new RangeError('prescribedFlow: '+msg);};
- if(!f||typeof f!=='object')bad('object required');
- for(const k of ['z0','dz','dr'])if(!Number.isFinite(f[k]))bad(k+' must be finite');
- if(!(f.dz>0&&f.dr>0))bad('dz, dr must be positive');
- if(!Number.isInteger(f.nz)||!Number.isInteger(f.nr)||f.nz<2||f.nr<2)bad('nz, nr must be integers >= 2');
- const N=f.nz*f.nr;if(!f.uz||!f.ur||f.uz.length!==N||f.ur.length!==N)bad('uz and ur length must equal nz*nr = '+N);
- for(let k=0;k<N;k++)if(!Number.isFinite(f.uz[k])||!Number.isFinite(f.ur[k]))bad('non-finite velocity at index '+k);
- const tolz=1e-9+1e-6*m.dz,tolr=1e-9+1e-6*m.dr;
- if(f.z0>m.z0+tolz||f.z0+f.nz*f.dz<m.z0+m.nz*m.dz-tolz||f.nr*f.dr<m.nr*m.dr-tolr)bad('field domain z['+f.z0+', '+(f.z0+f.nz*f.dz)+'] r[0, '+f.nr*f.dr+'] does not cover mesh z['+m.z0+', '+(m.z0+m.nz*m.dz)+'] r[0, '+m.nr*m.dr+']');
- for(let j=0;j<m.nr;j++)for(let i=0;i<m.nz;i++){const k=j*m.nz+i;if(m.solid[k]){m.uz[k]=0;m.ur[k]=0;continue;}
-  const x=Math.max(0,Math.min(f.nz-1,(m.z0+(i+0.5)*m.dz-f.z0)/f.dz-0.5)),y=Math.max(0,Math.min(f.nr-1,(j+0.5)*m.dr/f.dr-0.5));
-  const i0=Math.min(f.nz-2,Math.floor(x)),j0=Math.min(f.nr-2,Math.floor(y)),fx=x-i0,fy=y-j0,a=j0*f.nz+i0,b=a+f.nz;
-  const bil=A=>(1-fy)*((1-fx)*A[a]+fx*A[a+1])+fy*((1-fx)*A[b]+fx*A[b+1]);m.uz[k]=bil(f.uz);m.ur[k]=bil(f.ur);}
-}
-const flowDefaults={coarse:{flowMaxTime:0.4,flowWallMs:3000},fine:{flowMaxTime:1.5,flowWallMs:12000},finer:{flowMaxTime:2.5},finest:{flowMaxTime:2.5}};
-async function solve(params=defaults,progress=()=>{},quality='fine',options={}){
- const t0=now(),opt={flow:'steady',flowMinTime:0.25,...(flowDefaults[quality]||{}),...options};
- const p={...defaults,...params},m=buildMesh(p,quality,opt),Vapp=p.voltage*1000,a=p.tip/1000,E0=peek(a);
- if(opt.prescribedFlow){if(opt.flow!=='none')throw new RangeError("prescribedFlow requires options.flow:'none'");applyPrescribedFlow(m,opt.prescribedFlow);}
- progress({fraction:0.02,text:'Laplace field / onset'});
- const tol=Math.max(1e-7*Vapp,1e-6);let lap={update:0,sweeps:0};for(let n=0;n<200;n++){const r=poisson(m,200,tol);lap.update=r.update;lap.sweeps+=r.sweeps;if(r.update<tol)break;if(n%5===0)await pause();}
- const D0=drop(0,a,E0,m.rs),dropL=m.emit.map(e=>Vapp-sampleArc(m,e)),onset=dropL.map(d=>d>0?Vapp*D0/d:Infinity);
- const S=p.stages,st={q:new Float64Array(S),K:new Float64Array(S),dV:new Float64Array(S),Ik:new Float64Array(S),Im:new Float64Array(S),r:new Float64Array(S),lo:new Float64Array(S).fill(NaN),hi:new Float64Array(S).fill(NaN),xPrev:new Float64Array(S).fill(NaN),rPrev:new Float64Array(S).fill(NaN),maxOuter:opt.maxOuter||300};
- for(const e of m.emit){st.K[e.s]=solveK(dropL[e.s],a,E0,m.rs);st.q[e.s]=st.K[e.s]>0?0.05*density(st.K[e.s],a,E0,m.rs):0;}
- const el=await electrical(m,st,o=>progress({fraction:0.05+0.4*Math.min(1,o/150),text:'Coupling V ↔ charge · '+(o+1)}));
- let fm={fluidTime:0,flowSteps:0,maxDivergence:0,relativeDivergence:0,meanSpeed:0,peakSpeed:0,inletSpeed:0,flowRate:0,inletFlowRate:0,flowSteady:false,flowStopReason:opt.prescribedFlow?'prescribed':opt.flow==='none'?'disabled':'no forcing',prescribedFlow:!!opt.prescribedFlow,flowWindowChange:null,flowMinTime:opt.flowMinTime,flowMaxTime:opt.flowMaxTime,flowTimeConstant:null,flowHistory:[],flowWallMs:0};
- let el2=el;
- if(opt.flow!=='none'&&st.q.some(v=>v>0)){
-  fm=await fluid(m,opt,x=>progress({fraction:0.5+0.42*x,text:'Airflow (physical time) / pressure projection'}));
-  // One-way gas drift feedback (u << mu E): re-close charge, Poisson and near-tip Kaptzov with the flow.
-  progress({fraction:0.93,text:'Re-closing charge with gas drift'});
-  el2=await electrical(m,st,()=>{},1);
- }
- const out=electricalMetrics(m),estimate=out.current*p.gap/1000/p.mobility;
- const results={...out,power:Vapp*out.current,onset:Math.min(...onset),onsets:onset,peekField:E0,samplingRadius:m.rs,sourceArea:m.emit.map(e=>e.sourceArea),sourceFactor:[...st.q],nearTipDrop:[...st.dV],nearTipCurrent:m.emit.map(e=>2*Math.PI*st.Ik[e.s]),meshSourceCurrent:m.emit.map(e=>2*Math.PI*st.Im[e.s]),kaptzovVoltResidual:el2.voltResidual,
-  kaptzovResidual:el2.kaptzov,poissonUpdate:el2.poissonUpdate,transportResidual:el2.transportResidual,iterations:el.outer,laplaceSweeps:lap.sweeps,electricalConverged:el.converged&&el2.converged,
-  thrustEstimate:estimate,thrustRatio:estimate?out.thrust/estimate:0,...fm,h:m.h,quality,grid:m.nz+' × '+m.nr,runtimeMs:0,
-  converged:el.converged&&el2.converged&&el2.kaptzov<0.01&&out.conservation<0.03};
- results.runtimeMs=now()-t0;
- progress({fraction:1,text:'Solved'});
- const {fN,fInv,fA,vol,diag,bconst,cw,srcRho,...model}=m;model.emit=m.emit.map(({cells,dist,...e})=>e);
- return {...model,results};
-}
-function coaxTest(n=160){
- const a=0.002,b=0.04,V0=1000,dr=(b-a)/n,v=new Float64Array(n+1);v[0]=V0;
- for(let it=0;it<20000;it++)for(let i=1;i<n;i++){const r=a+i*dr,ap=r+dr/2,am=r-dr/2;v[i]+=1.9*((ap*v[i+1]+am*v[i-1])/(ap+am)-v[i]);}
- let err=0;for(let i=2;i<n-2;i++){const r=a+i*dr,ef=(v[i-1]-v[i+1])/(2*dr),exact=V0/(r*Math.log(b/a));err=Math.max(err,Math.abs(ef/exact-1));}
- return {cells:n,fieldRelativeError:err};
-}
-function coaxCoronaTest(){
- const a=0.0001,b=0.02,E0=peek(a),mu=2e-4,IperLength=0.001,C=IperLength/(2*Math.PI*EPS*mu),B=a*a*(E0*E0-C),n=4000,h=(b-a)/n;
- // Independent RK4 integration of d(rE)/dr = I' r / (2π eps mu rE), dV/dr=E.
- function integrate(current){let r=a,F=a*E0,v=0,curMin=Infinity,curMax=0;const c=current/(2*Math.PI*EPS*mu);
- for(let i=0;i<n;i++){const k1=c*r/F,k2=c*(r+h/2)/(F+h*k1/2),k3=c*(r+h/2)/(F+h*k2/2),k4=c*(r+h)/(F+h*k3);v+=h/6*(F/r+2*(F+h*k1/2)/(r+h/2)+2*(F+h*k2/2)/(r+h/2)+(F+h*k3)/(r+h));F+=h/6*(k1+2*k2+2*k3+k4);r+=h;const E=F/r,rho=current/(2*Math.PI*mu*F),cur=2*Math.PI*r*rho*mu*E;curMin=Math.min(curMin,cur);curMax=Math.max(curMax,cur);}
- return {v,curMin,curMax};}
- const {v,curMin,curMax}=integrate(IperLength);
- const primitive=r=>{const s=Math.sqrt(C*r*r+B),sb=Math.sqrt(B);return s+sb*Math.log(Math.sqrt(C)*r/(sb+s));};
- const analytic=primitive(b)-primitive(a);let lo=0,hi=0.002;for(let k=0;k<35;k++){const mid=(lo+hi)/2;if(integrate(mid).v>analytic)hi=mid;else lo=mid;}
- return {currentPerMetre:IperLength,recoveredCurrentPerMetre:(lo+hi)/2,currentError:Math.abs((lo+hi)/2/IperLength-1),voltageNumerical:v,voltageAnalytic:analytic,voltageError:Math.abs(v/analytic-1),conservationError:(curMax-curMin)/IperLength,onsetVoltage:a*E0*Math.log(b/a)};
-}
-const api={defaults,grids,nearTip,buildMesh,solve,coaxTest,coaxCoronaTest,peek,assessSpark};if(typeof module!=='undefined')module.exports=api;else root.IonSolver=api;
-})(typeof self!=='undefined'?self:globalThis);
+  function applyPrescribedFlow(m, f) {
+    const bad = (msg) => {
+      throw new RangeError("prescribedFlow: " + msg);
+    };
+    if (!f || typeof f !== "object") bad("object required");
+    for (const k of ["z0", "dz", "dr"]) if (!Number.isFinite(f[k])) bad(k + " must be finite");
+    if (!(f.dz > 0 && f.dr > 0)) bad("dz, dr must be positive");
+    if (!Number.isInteger(f.nz) || !Number.isInteger(f.nr) || f.nz < 2 || f.nr < 2)
+      bad("nz, nr must be integers >= 2");
+    const N = f.nz * f.nr;
+    if (!f.uz || !f.ur || f.uz.length !== N || f.ur.length !== N)
+      bad("uz and ur length must equal nz*nr = " + N);
+    for (let k = 0; k < N; k++)
+      if (!Number.isFinite(f.uz[k]) || !Number.isFinite(f.ur[k]))
+        bad("non-finite velocity at index " + k);
+    const tolz = 1e-9 + 1e-6 * m.dz,
+      tolr = 1e-9 + 1e-6 * m.dr;
+    if (
+      f.z0 > m.z0 + tolz ||
+      f.z0 + f.nz * f.dz < m.z0 + m.nz * m.dz - tolz ||
+      f.nr * f.dr < m.nr * m.dr - tolr
+    )
+      bad(
+        "field domain z[" +
+          f.z0 +
+          ", " +
+          (f.z0 + f.nz * f.dz) +
+          "] r[0, " +
+          f.nr * f.dr +
+          "] does not cover mesh z[" +
+          m.z0 +
+          ", " +
+          (m.z0 + m.nz * m.dz) +
+          "] r[0, " +
+          m.nr * m.dr +
+          "]",
+      );
+    for (let j = 0; j < m.nr; j++)
+      for (let i = 0; i < m.nz; i++) {
+        const k = j * m.nz + i;
+        if (m.solid[k]) {
+          m.uz[k] = 0;
+          m.ur[k] = 0;
+          continue;
+        }
+        const x = Math.max(0, Math.min(f.nz - 1, (m.z0 + (i + 0.5) * m.dz - f.z0) / f.dz - 0.5)),
+          y = Math.max(0, Math.min(f.nr - 1, ((j + 0.5) * m.dr) / f.dr - 0.5));
+        const i0 = Math.min(f.nz - 2, Math.floor(x)),
+          j0 = Math.min(f.nr - 2, Math.floor(y)),
+          fx = x - i0,
+          fy = y - j0,
+          a = j0 * f.nz + i0,
+          b = a + f.nz;
+        const bil = (A) =>
+          (1 - fy) * ((1 - fx) * A[a] + fx * A[a + 1]) + fy * ((1 - fx) * A[b] + fx * A[b + 1]);
+        m.uz[k] = bil(f.uz);
+        m.ur[k] = bil(f.ur);
+      }
+  }
+  const flowDefaults = {
+    coarse: { flowMaxTime: 0.4, flowWallMs: 3000 },
+    fine: { flowMaxTime: 1.5, flowWallMs: 12000 },
+    finer: { flowMaxTime: 2.5 },
+    finest: { flowMaxTime: 2.5 },
+  };
+  async function solve(params = defaults, progress = () => {}, quality = "fine", options = {}) {
+    const t0 = now(),
+      opt = { flow: "steady", flowMinTime: 0.25, ...(flowDefaults[quality] || {}), ...options };
+    const p = { ...defaults, ...params },
+      m = buildMesh(p, quality, opt),
+      Vapp = p.voltage * 1000,
+      a = p.tip / 1000,
+      E0 = peek(a);
+    if (opt.prescribedFlow) {
+      if (opt.flow !== "none") throw new RangeError("prescribedFlow requires options.flow:'none'");
+      applyPrescribedFlow(m, opt.prescribedFlow);
+    }
+    progress({ fraction: 0.02, text: "Laplace field / onset" });
+    const tol = Math.max(1e-7 * Vapp, 1e-6);
+    let lap = { update: 0, sweeps: 0 };
+    for (let n = 0; n < 200; n++) {
+      const r = poisson(m, 200, tol);
+      lap.update = r.update;
+      lap.sweeps += r.sweeps;
+      if (r.update < tol) break;
+      if (n % 5 === 0) await pause();
+    }
+    const D0 = drop(0, a, E0, m.rs),
+      dropL = m.emit.map((e) => Vapp - sampleArc(m, e)),
+      onset = dropL.map((d) => (d > 0 ? (Vapp * D0) / d : Infinity));
+    const S = p.stages,
+      st = {
+        q: new Float64Array(S),
+        K: new Float64Array(S),
+        dV: new Float64Array(S),
+        Ik: new Float64Array(S),
+        Im: new Float64Array(S),
+        r: new Float64Array(S),
+        lo: new Float64Array(S).fill(NaN),
+        hi: new Float64Array(S).fill(NaN),
+        xPrev: new Float64Array(S).fill(NaN),
+        rPrev: new Float64Array(S).fill(NaN),
+        maxOuter: opt.maxOuter || 300,
+      };
+    for (const e of m.emit) {
+      st.K[e.s] = solveK(dropL[e.s], a, E0, m.rs);
+      st.q[e.s] = st.K[e.s] > 0 ? 0.05 * density(st.K[e.s], a, E0, m.rs) : 0;
+    }
+    const el = await electrical(m, st, (o) =>
+      progress({
+        fraction: 0.05 + 0.4 * Math.min(1, o / 150),
+        text: "Coupling V ↔ charge · " + (o + 1),
+      }),
+    );
+    let fm = {
+      fluidTime: 0,
+      flowSteps: 0,
+      maxDivergence: 0,
+      relativeDivergence: 0,
+      meanSpeed: 0,
+      peakSpeed: 0,
+      inletSpeed: 0,
+      flowRate: 0,
+      inletFlowRate: 0,
+      flowSteady: false,
+      flowStopReason: opt.prescribedFlow
+        ? "prescribed"
+        : opt.flow === "none"
+          ? "disabled"
+          : "no forcing",
+      prescribedFlow: !!opt.prescribedFlow,
+      flowWindowChange: null,
+      flowMinTime: opt.flowMinTime,
+      flowMaxTime: opt.flowMaxTime,
+      flowTimeConstant: null,
+      flowHistory: [],
+      flowWallMs: 0,
+    };
+    let el2 = el;
+    if (opt.flow !== "none" && st.q.some((v) => v > 0)) {
+      fm = await fluid(m, opt, (x) =>
+        progress({
+          fraction: 0.5 + 0.42 * x,
+          text: "Airflow (physical time) / pressure projection",
+        }),
+      );
+      // One-way gas drift feedback (u << mu E): re-close charge, Poisson and near-tip Kaptzov with the flow.
+      progress({ fraction: 0.93, text: "Re-closing charge with gas drift" });
+      el2 = await electrical(m, st, () => {}, 1);
+    }
+    const out = electricalMetrics(m),
+      estimate = (out.current * p.gap) / 1000 / p.mobility;
+    const results = {
+      ...out,
+      power: Vapp * out.current,
+      onset: Math.min(...onset),
+      onsets: onset,
+      peekField: E0,
+      samplingRadius: m.rs,
+      sourceArea: m.emit.map((e) => e.sourceArea),
+      sourceFactor: [...st.q],
+      nearTipDrop: [...st.dV],
+      nearTipCurrent: m.emit.map((e) => 2 * Math.PI * st.Ik[e.s]),
+      meshSourceCurrent: m.emit.map((e) => 2 * Math.PI * st.Im[e.s]),
+      kaptzovVoltResidual: el2.voltResidual,
+      kaptzovResidual: el2.kaptzov,
+      poissonUpdate: el2.poissonUpdate,
+      transportResidual: el2.transportResidual,
+      iterations: el.outer,
+      laplaceSweeps: lap.sweeps,
+      electricalConverged: el.converged && el2.converged,
+      thrustEstimate: estimate,
+      thrustRatio: estimate ? out.thrust / estimate : 0,
+      ...fm,
+      h: m.h,
+      quality,
+      grid: m.nz + " × " + m.nr,
+      runtimeMs: 0,
+      converged: el.converged && el2.converged && el2.kaptzov < 0.01 && out.conservation < 0.03,
+    };
+    results.runtimeMs = now() - t0;
+    progress({ fraction: 1, text: "Solved" });
+    const { fN, fInv, fA, vol, diag, bconst, cw, srcRho, ...model } = m;
+    model.emit = m.emit.map(({ cells, dist, ...e }) => e);
+    return { ...model, results };
+  }
+  function coaxTest(n = 160) {
+    const a = 0.002,
+      b = 0.04,
+      V0 = 1000,
+      dr = (b - a) / n,
+      v = new Float64Array(n + 1);
+    v[0] = V0;
+    for (let it = 0; it < 20000; it++)
+      for (let i = 1; i < n; i++) {
+        const r = a + i * dr,
+          ap = r + dr / 2,
+          am = r - dr / 2;
+        v[i] += 1.9 * ((ap * v[i + 1] + am * v[i - 1]) / (ap + am) - v[i]);
+      }
+    let err = 0;
+    for (let i = 2; i < n - 2; i++) {
+      const r = a + i * dr,
+        ef = (v[i - 1] - v[i + 1]) / (2 * dr),
+        exact = V0 / (r * Math.log(b / a));
+      err = Math.max(err, Math.abs(ef / exact - 1));
+    }
+    return { cells: n, fieldRelativeError: err };
+  }
+  function coaxCoronaTest() {
+    const a = 0.0001,
+      b = 0.02,
+      E0 = peek(a),
+      mu = 2e-4,
+      IperLength = 0.001,
+      C = IperLength / (2 * Math.PI * EPS * mu),
+      B = a * a * (E0 * E0 - C),
+      n = 4000,
+      h = (b - a) / n;
+    // Independent RK4 integration of d(rE)/dr = I' r / (2π eps mu rE), dV/dr=E.
+    function integrate(current) {
+      let r = a,
+        F = a * E0,
+        v = 0,
+        curMin = Infinity,
+        curMax = 0;
+      const c = current / (2 * Math.PI * EPS * mu);
+      for (let i = 0; i < n; i++) {
+        const k1 = (c * r) / F,
+          k2 = (c * (r + h / 2)) / (F + (h * k1) / 2),
+          k3 = (c * (r + h / 2)) / (F + (h * k2) / 2),
+          k4 = (c * (r + h)) / (F + h * k3);
+        v +=
+          (h / 6) *
+          (F / r +
+            (2 * (F + (h * k1) / 2)) / (r + h / 2) +
+            (2 * (F + (h * k2) / 2)) / (r + h / 2) +
+            (F + h * k3) / (r + h));
+        F += (h / 6) * (k1 + 2 * k2 + 2 * k3 + k4);
+        r += h;
+        const E = F / r,
+          rho = current / (2 * Math.PI * mu * F),
+          cur = 2 * Math.PI * r * rho * mu * E;
+        curMin = Math.min(curMin, cur);
+        curMax = Math.max(curMax, cur);
+      }
+      return { v, curMin, curMax };
+    }
+    const { v, curMin, curMax } = integrate(IperLength);
+    const primitive = (r) => {
+      const s = Math.sqrt(C * r * r + B),
+        sb = Math.sqrt(B);
+      return s + sb * Math.log((Math.sqrt(C) * r) / (sb + s));
+    };
+    const analytic = primitive(b) - primitive(a);
+    let lo = 0,
+      hi = 0.002;
+    for (let k = 0; k < 35; k++) {
+      const mid = (lo + hi) / 2;
+      if (integrate(mid).v > analytic) hi = mid;
+      else lo = mid;
+    }
+    return {
+      currentPerMetre: IperLength,
+      recoveredCurrentPerMetre: (lo + hi) / 2,
+      currentError: Math.abs((lo + hi) / 2 / IperLength - 1),
+      voltageNumerical: v,
+      voltageAnalytic: analytic,
+      voltageError: Math.abs(v / analytic - 1),
+      conservationError: (curMax - curMin) / IperLength,
+      onsetVoltage: a * E0 * Math.log(b / a),
+    };
+  }
+  const api = {
+    defaults,
+    grids,
+    nearTip,
+    buildMesh,
+    solve,
+    coaxTest,
+    coaxCoronaTest,
+    peek,
+    assessSpark,
+  };
+  if (typeof module !== "undefined") module.exports = api;
+  else root.IonSolver = api;
+})(typeof self !== "undefined" ? self : globalThis);
 </script>
 <script>
 'use strict';
@@ -415,58 +1331,668 @@ const t=$('sweepTable');t.innerHTML='<tr><th>Voltage</th><th>Spark-over</th><th>
 function drawSweep(){const c=$('sweepChart'),dpr=devicePixelRatio||1,w=c.clientWidth,h=c.clientHeight;c.width=w*dpr;c.height=h*dpr;const g=c.getContext('2d');g.scale(dpr,dpr);g.fillStyle='#100e19';g.fillRect(0,0,w,h);const l=50,r=w-55,top=30,b=h-35;const imax=Math.max(1,...sweepData.map(d=>d.current*1e6)),tmax=Math.max(1,...sweepData.map(d=>d.thrust*1000));g.strokeStyle='#4b415d';g.beginPath();g.moveTo(l,top);g.lineTo(l,b);g.lineTo(r,b);g.lineTo(r,top);g.stroke();g.font='11px Consolas';g.fillStyle='#b45cff';g.fillText('I / µA (0–'+imax.toFixed(0)+')',l,15);g.fillStyle='#2ee6d6';g.textAlign='right';g.fillText('F / mN (0–'+tmax.toFixed(1)+')',r,15);g.textAlign='left';for(const v of sweepTicks){const x=l+sweepX(v)*(r-l);g.fillStyle='#aaa2bc';g.fillText(v+' kV',x-12,h-10);}for(const [key,scale,max,col]of [['current',1e6,imax,'#b45cff'],['thrust',1e3,tmax,'#2ee6d6']]){g.strokeStyle=col;g.lineWidth=2;g.beginPath();sweepData.forEach((p,i)=>{const x=l+sweepX(p.parameter_voltage)*(r-l),y=b-p[key]*scale/max*(b-top);i?g.lineTo(x,y):g.moveTo(x,y);});g.stroke();for(const p of sweepData){g.fillStyle=col;g.beginPath();g.arc(l+sweepX(p.parameter_voltage)*(r-l),b-p[key]*scale/max*(b-top),3,0,Math.PI*2);g.fill();}}drawSpeed();}
 $('sweepCSV').onclick=()=>download(new Blob([recordsCSV(sweepData)],{type:'text/csv'}),'ion-thruster-voltage-sweep.csv');
 /* Presentation only. Revolves the solved axisymmetric fields; does not modify physics. */
-let nextRender=performance.now(),sceneMode='3d',orbit={yaw:0.48,pitch:0.22,zoom:1.13},pointer=null,hudHistory=[],metricAnimations={},mesh3D=[],meshModel=null,ribbons=[],sceneCache=null,sceneCacheKey='',meshRevision=0,hudFPS=60,hudFpsTime=performance.now(),hudFpsFrames=0;
-const purpleSprite=makeSprite('180,92,255'),tealSprite=makeSprite('46,230,214');
-function makeSprite(rgb){const c=document.createElement('canvas');c.width=c.height=40;const g=c.getContext('2d'),gr=g.createRadialGradient(20,20,0,20,20,20);gr.addColorStop(0,'rgba(255,255,255,.95)');gr.addColorStop(.09,'rgba('+rgb+',.85)');gr.addColorStop(.24,'rgba('+rgb+',.35)');gr.addColorStop(1,'rgba('+rgb+',0)');g.fillStyle=gr;g.fillRect(0,0,40,40);return c;}
-function animateMetric(id,target,digits){const old=Number.parseFloat($(id).textContent);metricAnimations[id]={from:Number.isFinite(old)?old:0,target,digits,start:performance.now()};}
-function updateMetricAnimation(now){for(const [id,a]of Object.entries(metricAnimations)){const t=Math.min(1,(now-a.start)/(matchMedia('(prefers-reduced-motion: reduce)').matches?1:620)),v=a.from+(a.target-a.from)*(1-Math.pow(1-t,3));$(id).textContent=fmt(v,a.digits);if(t===1)delete metricAnimations[id];}}
-function recordHistory(r){hudHistory.push({current:r.current,thrust:r.thrust});if(hudHistory.length>28)hudHistory.shift();drawSpark('currentSpark','current','#b45cff');drawSpark('thrustSpark','thrust','#2ee6d6');}
-function drawSpark(id,key,col){const c=$(id),w=c.clientWidth||140,h=21,dpr=Math.min(devicePixelRatio||1,2);c.width=w*dpr;c.height=h*dpr;const g=c.getContext('2d');g.scale(dpr,dpr);let values=hudHistory.map(x=>x[key]),lo=Math.min(...values),hi=Math.max(...values);if(hi===lo){lo=0;hi=Math.max(hi,1e-10);}g.strokeStyle=col+'20';g.beginPath();g.moveTo(0,h-3);g.lineTo(w,h-3);g.stroke();g.strokeStyle=col;g.shadowColor=col;g.shadowBlur=5;g.lineWidth=1.3;g.beginPath();values.forEach((v,i)=>{const x=values.length>1?i/(values.length-1)*(w-6)+3:w-4,y=h-3-(v-lo)/(hi-lo)*(h-7);i?g.lineTo(x,y):g.moveTo(x,y);});g.stroke();const y=h-3-(values.at(-1)-lo)/(hi-lo)*(h-7);g.fillStyle=col;g.beginPath();g.arc(w-4,y,2,0,Math.PI*2);g.fill();}
-function setSceneMode(mode){sceneMode=mode;for(const [id,m]of [['view3D','3d'],['view2D','2d']]){$(id).classList.toggle('active',mode===m);$(id).setAttribute('aria-selected',String(mode===m));}$('viewMode').disabled=mode==='3d';$('cameraControls').hidden=mode!=='3d';if(mode==='3d')$('colorLegend').textContent='DRAG / ORBIT · WHEEL OR +/− / ZOOM';else if(model)buildLayer();canvas.style.cursor=mode==='3d'?'grab':'default';$('scene').setAttribute('aria-label',mode==='3d'?'Rotatable 2.5D revolution of the axisymmetric solution. Drag to orbit, wheel to zoom.':'Mirrored axisymmetric section with speed, potential and field lines');}
-$('zoomIn').onclick=()=>orbit.zoom=Math.min(2.7,orbit.zoom*1.16);$('zoomOut').onclick=()=>orbit.zoom=Math.max(.55,orbit.zoom/1.16);$('cameraReset').onclick=()=>orbit={yaw:.48,pitch:.22,zoom:1.13};
-$('view3D').onclick=()=>setSceneMode('3d');$('view2D').onclick=()=>setSceneMode('2d');
-canvas.addEventListener('pointerdown',e=>{if(sceneMode!=='3d')return;pointer={x:e.clientX,y:e.clientY};canvas.setPointerCapture(e.pointerId);});
-canvas.addEventListener('pointermove',e=>{if(!pointer)return;orbit.yaw+=(e.clientX-pointer.x)*.006;orbit.pitch=Math.max(-1.15,Math.min(1.15,orbit.pitch+(e.clientY-pointer.y)*.006));pointer={x:e.clientX,y:e.clientY};});
-canvas.addEventListener('pointerup',()=>pointer=null);canvas.addEventListener('pointercancel',()=>pointer=null);
-canvas.addEventListener('wheel',e=>{if(sceneMode!=='3d')return;e.preventDefault();orbit.zoom=Math.max(.55,Math.min(2.7,orbit.zoom*Math.exp(-e.deltaY*.001)));},{passive:false});
-canvas.addEventListener('dblclick',()=>orbit={yaw:.48,pitch:.22,zoom:1.13});
-$('arcHelp').onclick=()=>{const hidden=!$('arcTooltip').hidden;$('arcTooltip').hidden=hidden;$('arcHelp').setAttribute('aria-expanded',String(!hidden));};
-$('arcHelp').onmouseenter=()=>{$('arcTooltip').hidden=false;};$('arcHelp').onmouseleave=()=>{if($('arcHelp').getAttribute('aria-expanded')!=='true')$('arcTooltip').hidden=true;};
-$('arcHelp').onfocus=()=>{$('arcTooltip').hidden=false;};$('arcHelp').onblur=()=>{$('arcTooltip').hidden=true;$('arcHelp').setAttribute('aria-expanded','false');};
-function drawOrbitRing(z,len,inner,outer,kind,serrated=false){const faces=[],n=kind===2?24:serrated?72:48,xyz=(zz,r,t)=>[zz,r*Math.cos(t),r*Math.sin(t)],ri=k=>inner-(serrated&&(k%2)?Math.min(.0012,inner*.055):0);for(let k=0;k<n;k++){const t=k/n*Math.PI*2,tt=(k+1)/n*Math.PI*2,a=xyz(z,ri(k),t),b=xyz(z,outer,t),c=xyz(z,outer,tt),d=xyz(z,ri(k+1),tt),e=xyz(z+len,ri(k),t),f=xyz(z+len,outer,t),g=xyz(z+len,outer,tt),h=xyz(z+len,ri(k+1),tt);const shade=.52+.35*Math.cos(t-1);faces.push({v:[a,b,c,d],kind,shade:shade*.9},{v:[e,f,g,h],kind,shade:shade},{v:[a,d,h,e],kind,shade:shade*.6},{v:[b,c,g,f],kind,shade:shade*.75});}return faces;}
-function prepare3D(){if(meshModel===model)return;meshModel=model;meshRevision++;mesh3D=[];ribbons=[];const m=model,p=m.p;for(let s=0;s<p.stages;s++){const z=s*p.spacing/1000;mesh3D.push(...drawOrbitRing(z-p.emitter/1000,p.emitter/1000,m.R,m.R+p.wall/1000,0,true));mesh3D.push(...drawOrbitRing(z+p.gap/1000,p.collector/1000,m.R,m.R+p.wall/1000,1));}if(p.bellmouth){for(let k=0;k<7;k++){const z=-.012+k*.008/7,zmid=z+.004/7,ri=m.R+.008-Math.sqrt(Math.max(0,.008**2-(zmid+.004)**2));mesh3D.push(...drawOrbitRing(z,.008/7,ri,ri+p.wall/1000,2));}}
-for(const rr of [.25,.52,.76,.93]){let z=m.z0+.004,r=m.R*rr,path=[];for(let k=0;k<200;k++){const f=sample(z,r);if(!f||f.solid)break;path.push([z,r]);const speed=Math.hypot(f.uz,f.ur);if(speed<.002)break;z+=f.uz/speed*.0012;r=Math.abs(r+f.ur/speed*.0012);}if(path.length>4)ribbons.push(path);}}
-function project3D(z,y,depth){const w=canvas.clientWidth,h=canvas.clientHeight,center=model.end*.5+.008,cy=Math.cos(orbit.yaw),sy=Math.sin(orbit.yaw),cp=Math.cos(orbit.pitch),sp=Math.sin(orbit.pitch);const xx=(z-center)*cy+depth*sy,zz=-(z-center)*sy+depth*cy,yy=y*cp-zz*sp,dd=y*sp+zz*cp,scale=Math.min((w-70)/(model.end+.075),(h-100)/.105)*orbit.zoom,persp=.40/(.40+dd);return {x:w*.49+xx*scale*persp,y:h*.50-yy*scale*persp,d:dd,k:scale*persp};}
-function cyl3D(z,r,theta){return project3D(z,Math.abs(r)*Math.cos(theta),Math.abs(r)*Math.sin(theta));}
-function path3D(points,close=false){ctx.beginPath();points.forEach((p,i)=>i?ctx.lineTo(p.x,p.y):ctx.moveTo(p.x,p.y));if(close)ctx.closePath();}
-function moveVisualParticles(dt){const m=model;for(const a of airs){const f=sample(a.z,a.r);if(!f||f.solid||a.life>7){a.z=m.z0+Math.random()*m.nz*m.dz;a.r=(Math.random()*2-1)*m.nr*m.dr;a.theta=Math.random()*Math.PI*2;a.life=0;continue;}a.pz=a.z;a.pr=a.r;if(playing){a.z+=f.uz*dt*.35;a.r+=f.ur*dt*.35;a.life+=dt;}}
-if(m.results.current<=0)return;for(const a of ions){if(a.life<0){if(playing)a.life+=dt;continue;}let f=sample(a.z,a.r);if(!f||f.solid||a.life>4){spawnIon(a);continue;}a.pz=a.z;a.pr=a.r;if(playing){let remain=dt*.00015;for(let n=0;n<100&&remain>0;n++){const f=sample(a.z,a.r);if(!f||f.solid){a.life=5;break;}const speed=Math.hypot(f.ez,f.er)*m.p.mobility,step=Math.min(remain,.25*Math.min(m.dr,m.dz)/Math.max(speed,1));const old=a.r;a.z+=(f.ez*m.p.mobility+f.uz)*step;a.r+=(f.er*m.p.mobility+f.ur)*step;if(old*a.r<0)a.theta+=Math.PI;remain-=step;}a.life+=dt;}}}
-function drawSectionCorona(){if(!model||model.results.current<=0)return;const intensity=Math.min(1.5,Math.sqrt(model.results.current/.0001));ctx.save();ctx.globalCompositeOperation='lighter';for(const e of model.emit){if(!model.rho[e.gas])continue;const z=model.z0+(e.gas%model.nz+.5)*model.dz,r=(Math.floor(e.gas/model.nz)+.5)*model.dr;for(const sign of [-1,1]){const p=point(z,r*sign),size=18+intensity*11;ctx.globalAlpha=.35+intensity*.2;ctx.drawImage(purpleSprite,p[0]-size/2,p[1]-size/2,size,size);}}ctx.restore();}
-function draw3D(dt,now){prepare3D();moveVisualParticles(dt);const m=model,w=canvas.clientWidth,h=canvas.clientHeight,cacheKey=[meshRevision,w,h,canvas.width,orbit.yaw,orbit.pitch,orbit.zoom].join('|');if(sceneCache&&sceneCacheKey===cacheKey){ctx.drawImage(sceneCache,0,0,w,h);}else{const bg=ctx.createRadialGradient(w*.5,h*.47,10,w*.5,h*.47,w*.65);bg.addColorStop(0,'#10091e');bg.addColorStop(.6,'#060710');bg.addColorStop(1,'#03040a');ctx.fillStyle=bg;ctx.fillRect(0,0,w,h);
-ctx.strokeStyle='#b45cff0c';ctx.lineWidth=.6;for(let x=0;x<w;x+=38){ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x,h);ctx.stroke();}for(let y=0;y<h;y+=38){ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(w,y);ctx.stroke();}
-// A physical-scale reference floor; all moving marks use the computed E or u.
-ctx.globalAlpha=Math.min(1,Math.abs(orbit.pitch)*3+.15);ctx.strokeStyle='#2ee6d61c';ctx.lineWidth=.65;for(let z=m.z0;z<m.end+.09;z+=.01){path3D([project3D(z,-m.R-.022,-.065),project3D(z,-m.R-.022,.065)]);ctx.stroke();}for(let x=-.06;x<=.06;x+=.01){path3D([project3D(m.z0,-m.R-.022,x),project3D(m.end+.08,-m.R-.022,x)]);ctx.stroke();}
-ctx.globalAlpha=1;ctx.save();ctx.globalCompositeOperation='lighter';ctx.strokeStyle='#2ee6d61a';ctx.lineWidth=.65;for(const path of ribbons)for(let t=0;t<8;t++){path3D(path.map(([z,r])=>cyl3D(z,r,t/8*Math.PI*2)));ctx.stroke();}ctx.restore();
-const projected=mesh3D.map(f=>({v:f.v.map(v=>project3D(...v)),kind:f.kind,shade:f.shade}));projected.sort((a,b)=>b.v.reduce((s,p)=>s+p.d,0)-a.v.reduce((s,p)=>s+p.d,0));
-for(const f of projected){const base=f.kind===0?[137,70,193]:f.kind===1?[199,125,70]:[63,65,88],shade=f.shade;ctx.fillStyle='rgb('+base.map(v=>Math.round(v*shade)).join(',')+')';ctx.strokeStyle=f.kind===0?'#b45cff28':f.kind===1?'#f0a35e20':'#88819b12';ctx.lineWidth=.5;path3D(f.v,true);ctx.fill();ctx.stroke();}
-// Emitter corona and serrations are visual hints; the solver remains axisymmetric.
-const intensity=Math.min(1.5,Math.sqrt(Math.max(0,m.results.current)/.0001));ctx.save();ctx.globalCompositeOperation='lighter';for(let s=0;s<m.p.stages;s++){const z=s*m.p.spacing/1000,e=m.emit.find(x=>x.s===s),active=e&&m.rho[e.gas]>0;let pts=[];for(let k=0;k<=144;k++){const r=m.R-(k%2?.0012:0);pts.push(cyl3D(z,r,k/144*Math.PI*2));}if(active){ctx.shadowColor='#b45cff';ctx.shadowBlur=15*intensity;ctx.strokeStyle='rgba(180,92,255,'+(.11*intensity)+')';ctx.lineWidth=9;path3D(pts);ctx.stroke();ctx.lineWidth=3.5;ctx.strokeStyle='rgba(180,92,255,'+(.36*intensity)+')';path3D(pts);ctx.stroke();}ctx.shadowBlur=0;ctx.strokeStyle=active?'#d6a0ff':'#b45cff80';ctx.lineWidth=1.0;path3D(pts);ctx.stroke();for(const end of [z+m.p.gap/1000,z+(m.p.gap+m.p.collector)/1000]){const points=Array.from({length:73},(_,k)=>cyl3D(end,m.R,k/72*Math.PI*2));ctx.lineWidth=.75;ctx.strokeStyle='#f0a35e70';path3D(points);ctx.stroke();}}
-ctx.restore();sceneCache=document.createElement('canvas');sceneCache.width=canvas.width;sceneCache.height=canvas.height;sceneCache.getContext('2d').drawImage(canvas,0,0);sceneCacheKey=cacheKey;}
-// Sprite bloom avoids expensive per-particle blur; velocity streaks are field-driven.
-ctx.save();ctx.globalCompositeOperation='lighter';ctx.lineWidth=.9;ctx.strokeStyle='#2ee6d6b8';for(const a of airs){const f=sample(a.z,a.r);if(!f||f.solid)continue;const p=cyl3D(a.z,a.r,a.theta),old=cyl3D(a.pz??a.z,a.pr??a.r,a.theta),speed=Math.hypot(f.uz,f.ur);if(p.x<0||p.x>w||p.y<0||p.y>h)continue;const back=cyl3D(a.z-f.uz*.0028,a.r-f.ur*.0028,a.theta);ctx.globalAlpha=.35+Math.min(.6,speed/3.2);ctx.beginPath();ctx.moveTo(back.x,back.y);ctx.lineTo(p.x,p.y);ctx.stroke();const sz=4.8+Math.min(3,speed);ctx.drawImage(tealSprite,p.x-sz/2,p.y-sz/2,sz,sz);}
-ctx.globalAlpha=.88;ctx.strokeStyle='#bd74ffb8';ctx.lineWidth=1;for(const a of ions){if(a.life<0||a.life>4||m.results.current<=0)continue;const f=sample(a.z,a.r);if(!f||f.solid)continue;const p=cyl3D(a.z,a.r,a.theta),back=cyl3D(a.pz??a.z,a.pr??a.r,a.theta);ctx.beginPath();ctx.moveTo(back.x,back.y);ctx.lineTo(p.x,p.y);ctx.stroke();const sz=9;ctx.drawImage(purpleSprite,p.x-sz/2,p.y-sz/2,sz,sz);}ctx.restore();
-// Compact instrumentation, not decorative pseudo-measurements.
-ctx.font='10px Consolas,monospace';ctx.fillStyle='#b99bda';ctx.fillText('AXISYMMETRIC FIELD / REVOLVED',20,25);ctx.font='9px Consolas,monospace';ctx.fillStyle='#746687';ctx.fillText('2.5D · SERRATIONS ILLUSTRATIVE',20,42);ctx.textAlign='right';ctx.fillStyle='#8c7e9d';ctx.fillText(w<500?'DRAG / ORBIT':'DRAG TO ORBIT · SCROLL TO ZOOM · DOUBLE-CLICK RESET',w-20,25);ctx.fillStyle='#2ee6d6';ctx.textAlign=w<500?'left':'right';ctx.fillText(flowCaption(m.results),w<500?20:w-20,w<500?59:42);ctx.textAlign='left';
-for(let s=0;s<m.p.stages;s++){const p=project3D(s*m.p.spacing/1000,-m.R-.011,0);ctx.fillStyle='#bca6d4';ctx.fillText('S'+(s+1),p.x-5,p.y);}
-ctx.strokeStyle='#b45cff70';ctx.lineWidth=1;for(const [x,y,sx,sy]of [[12,12,1,1],[w-12,12,-1,1],[12,h-12,1,-1],[w-12,h-12,-1,-1]]){ctx.beginPath();ctx.moveTo(x,y+14*sy);ctx.lineTo(x,y);ctx.lineTo(x+14*sx,y);ctx.stroke();}
-hudFpsFrames++;if(now-hudFpsTime>700){hudFPS=hudFpsFrames*1000/(now-hudFpsTime);hudFpsFrames=0;hudFpsTime=now;}ctx.font='9px Consolas,monospace';ctx.fillStyle='#766489';ctx.fillText('BORE '+m.p.diameter+' mm / '+m.p.stages+' STAGES / '+m.p.voltage+' kV',21,h-23);ctx.textAlign='right';ctx.fillText('ZOOM '+fmt(orbit.zoom,2)+'× / '+Math.round(hudFPS)+' FPS',w-21,h-23);ctx.textAlign='left';
+let nextRender = performance.now(),
+  sceneMode = "3d",
+  orbit = { yaw: 0.48, pitch: 0.22, zoom: 1.13 },
+  pointer = null,
+  hudHistory = [],
+  metricAnimations = {},
+  mesh3D = [],
+  meshModel = null,
+  ribbons = [],
+  sceneCache = null,
+  sceneCacheKey = "",
+  meshRevision = 0,
+  hudFPS = 60,
+  hudFpsTime = performance.now(),
+  hudFpsFrames = 0;
+const purpleSprite = makeSprite("180,92,255"),
+  tealSprite = makeSprite("46,230,214");
+function makeSprite(rgb) {
+  const c = document.createElement("canvas");
+  c.width = c.height = 40;
+  const g = c.getContext("2d"),
+    gr = g.createRadialGradient(20, 20, 0, 20, 20, 20);
+  gr.addColorStop(0, "rgba(255,255,255,.95)");
+  gr.addColorStop(0.09, "rgba(" + rgb + ",.85)");
+  gr.addColorStop(0.24, "rgba(" + rgb + ",.35)");
+  gr.addColorStop(1, "rgba(" + rgb + ",0)");
+  g.fillStyle = gr;
+  g.fillRect(0, 0, 40, 40);
+  return c;
 }
-function flowCaption(r){return r.current>0?(r.flowSteady?'STEADY':'TRANSIENT')+' FLOW · '+fmt(r.fluidTime*1000,1)+' ms':'NO CORONA / NO FLOW';}
-function wrapExportLines(g,text,width){const words=text.split(' '),lines=[];let line='';for(const word of words){if(line&&g.measureText(line+' '+word).width>width){lines.push(line);line=word;}else line+=(line?' ':'')+word;}if(line)lines.push(line);return lines;}
-function exportHUDPNG(){if(!model)return;const out=document.createElement('canvas'),r=model.results,factor=canvas.width/canvas.clientWidth,w=canvas.clientWidth,viewHeight=canvas.clientHeight;out.width=canvas.width;let g=out.getContext('2d');const blocks=[{text:'ION / '+(sceneMode==='3d'?'2.5D VIEW':'2D SECTION')+' · '+model.p.voltage+' kV · '+model.p.stages+' STAGES · GAP '+model.p.gap+' mm',font:'14px Consolas',color:'#c69bec',line:21},{text:fmt(r.current*1e6,1)+' µA | '+fmt(r.thrust*1000,2)+' mN | '+fmt(r.power,2)+' W',font:'14px Consolas',color:'#ecf8f5',line:21},{text:'MEAN '+fmt(r.meanSpeed,2)+' m/s · '+flowCaption(r),font:'11px Consolas',color:'#2ee6d6',line:18},{text:'Axisymmetric exploratory model. Fixed 3 mm near-tip approximation. Not validated for this ring geometry.',font:'10px Consolas',color:'#a99ab7',line:16},{text:'Ions ×0.00015; air ×0.35. Gas body force, not measured net thrust.',font:'10px Consolas',color:'#a99ab7',line:16}];let footer=26;for(const b of blocks){g.font=b.font;b.lines=wrapExportLines(g,b.text,w-40);footer+=b.lines.length*b.line+7;}out.height=Math.ceil((viewHeight+footer)*factor);g=out.getContext('2d');g.setTransform(factor,0,0,factor,0,0);g.fillStyle='#05040a';g.fillRect(0,0,w,out.height/factor);g.drawImage(canvas,0,0,w,viewHeight);g.fillStyle='#b45cff';g.fillRect(20,viewHeight+12,Math.min(130,w-40),1);let y=viewHeight+35;for(const b of blocks){g.font=b.font;g.fillStyle=b.color;for(const line of b.lines){g.fillText(line,20,y);y+=b.line;}y+=7;}out.toBlob(b=>download(b,'ion-thruster.png'));window.lastExportLayout={width:w,lineWidths:blocks.flatMap(b=>{g.font=b.font;return b.lines.map(line=>g.measureText(line).width);}),maxWidth:w-40};}
-$('png').onclick=exportHUDPNG;
-setSceneMode('3d');
-window.hudDebug={get mode(){return sceneMode},get orbit(){return {...orbit}},get history(){return hudHistory},get fps(){return hudFPS},get particleCount(){return ions.length+airs.length}};
+function animateMetric(id, target, digits) {
+  const old = Number.parseFloat($(id).textContent);
+  metricAnimations[id] = {
+    from: Number.isFinite(old) ? old : 0,
+    target,
+    digits,
+    start: performance.now(),
+  };
+}
+function updateMetricAnimation(now) {
+  for (const [id, a] of Object.entries(metricAnimations)) {
+    const t = Math.min(
+        1,
+        (now - a.start) / (matchMedia("(prefers-reduced-motion: reduce)").matches ? 1 : 620),
+      ),
+      v = a.from + (a.target - a.from) * (1 - Math.pow(1 - t, 3));
+    $(id).textContent = fmt(v, a.digits);
+    if (t === 1) delete metricAnimations[id];
+  }
+}
+function recordHistory(r) {
+  hudHistory.push({ current: r.current, thrust: r.thrust });
+  if (hudHistory.length > 28) hudHistory.shift();
+  drawSpark("currentSpark", "current", "#b45cff");
+  drawSpark("thrustSpark", "thrust", "#2ee6d6");
+}
+function drawSpark(id, key, col) {
+  const c = $(id),
+    w = c.clientWidth || 140,
+    h = 21,
+    dpr = Math.min(devicePixelRatio || 1, 2);
+  c.width = w * dpr;
+  c.height = h * dpr;
+  const g = c.getContext("2d");
+  g.scale(dpr, dpr);
+  let values = hudHistory.map((x) => x[key]),
+    lo = Math.min(...values),
+    hi = Math.max(...values);
+  if (hi === lo) {
+    lo = 0;
+    hi = Math.max(hi, 1e-10);
+  }
+  g.strokeStyle = col + "20";
+  g.beginPath();
+  g.moveTo(0, h - 3);
+  g.lineTo(w, h - 3);
+  g.stroke();
+  g.strokeStyle = col;
+  g.shadowColor = col;
+  g.shadowBlur = 5;
+  g.lineWidth = 1.3;
+  g.beginPath();
+  values.forEach((v, i) => {
+    const x = values.length > 1 ? (i / (values.length - 1)) * (w - 6) + 3 : w - 4,
+      y = h - 3 - ((v - lo) / (hi - lo)) * (h - 7);
+    i ? g.lineTo(x, y) : g.moveTo(x, y);
+  });
+  g.stroke();
+  const y = h - 3 - ((values.at(-1) - lo) / (hi - lo)) * (h - 7);
+  g.fillStyle = col;
+  g.beginPath();
+  g.arc(w - 4, y, 2, 0, Math.PI * 2);
+  g.fill();
+}
+function setSceneMode(mode) {
+  sceneMode = mode;
+  for (const [id, m] of [
+    ["view3D", "3d"],
+    ["view2D", "2d"],
+  ]) {
+    $(id).classList.toggle("active", mode === m);
+    $(id).setAttribute("aria-selected", String(mode === m));
+  }
+  $("viewMode").disabled = mode === "3d";
+  $("cameraControls").hidden = mode !== "3d";
+  if (mode === "3d") $("colorLegend").textContent = "DRAG / ORBIT · WHEEL OR +/− / ZOOM";
+  else if (model) buildLayer();
+  canvas.style.cursor = mode === "3d" ? "grab" : "default";
+  $("scene").setAttribute(
+    "aria-label",
+    mode === "3d"
+      ? "Rotatable 2.5D revolution of the axisymmetric solution. Drag to orbit, wheel to zoom."
+      : "Mirrored axisymmetric section with speed, potential and field lines",
+  );
+}
+$("zoomIn").onclick = () => (orbit.zoom = Math.min(2.7, orbit.zoom * 1.16));
+$("zoomOut").onclick = () => (orbit.zoom = Math.max(0.55, orbit.zoom / 1.16));
+$("cameraReset").onclick = () => (orbit = { yaw: 0.48, pitch: 0.22, zoom: 1.13 });
+$("view3D").onclick = () => setSceneMode("3d");
+$("view2D").onclick = () => setSceneMode("2d");
+canvas.addEventListener("pointerdown", (e) => {
+  if (sceneMode !== "3d") return;
+  pointer = { x: e.clientX, y: e.clientY };
+  canvas.setPointerCapture(e.pointerId);
+});
+canvas.addEventListener("pointermove", (e) => {
+  if (!pointer) return;
+  orbit.yaw += (e.clientX - pointer.x) * 0.006;
+  orbit.pitch = Math.max(-1.15, Math.min(1.15, orbit.pitch + (e.clientY - pointer.y) * 0.006));
+  pointer = { x: e.clientX, y: e.clientY };
+});
+canvas.addEventListener("pointerup", () => (pointer = null));
+canvas.addEventListener("pointercancel", () => (pointer = null));
+canvas.addEventListener(
+  "wheel",
+  (e) => {
+    if (sceneMode !== "3d") return;
+    e.preventDefault();
+    orbit.zoom = Math.max(0.55, Math.min(2.7, orbit.zoom * Math.exp(-e.deltaY * 0.001)));
+  },
+  { passive: false },
+);
+canvas.addEventListener("dblclick", () => (orbit = { yaw: 0.48, pitch: 0.22, zoom: 1.13 }));
+$("arcHelp").onclick = () => {
+  const hidden = !$("arcTooltip").hidden;
+  $("arcTooltip").hidden = hidden;
+  $("arcHelp").setAttribute("aria-expanded", String(!hidden));
+};
+$("arcHelp").onmouseenter = () => {
+  $("arcTooltip").hidden = false;
+};
+$("arcHelp").onmouseleave = () => {
+  if ($("arcHelp").getAttribute("aria-expanded") !== "true") $("arcTooltip").hidden = true;
+};
+$("arcHelp").onfocus = () => {
+  $("arcTooltip").hidden = false;
+};
+$("arcHelp").onblur = () => {
+  $("arcTooltip").hidden = true;
+  $("arcHelp").setAttribute("aria-expanded", "false");
+};
+function drawOrbitRing(z, len, inner, outer, kind, serrated = false) {
+  const faces = [],
+    n = kind === 2 ? 24 : serrated ? 72 : 48,
+    xyz = (zz, r, t) => [zz, r * Math.cos(t), r * Math.sin(t)],
+    ri = (k) => inner - (serrated && k % 2 ? Math.min(0.0012, inner * 0.055) : 0);
+  for (let k = 0; k < n; k++) {
+    const t = (k / n) * Math.PI * 2,
+      tt = ((k + 1) / n) * Math.PI * 2,
+      a = xyz(z, ri(k), t),
+      b = xyz(z, outer, t),
+      c = xyz(z, outer, tt),
+      d = xyz(z, ri(k + 1), tt),
+      e = xyz(z + len, ri(k), t),
+      f = xyz(z + len, outer, t),
+      g = xyz(z + len, outer, tt),
+      h = xyz(z + len, ri(k + 1), tt);
+    const shade = 0.52 + 0.35 * Math.cos(t - 1);
+    faces.push(
+      { v: [a, b, c, d], kind, shade: shade * 0.9 },
+      { v: [e, f, g, h], kind, shade: shade },
+      { v: [a, d, h, e], kind, shade: shade * 0.6 },
+      { v: [b, c, g, f], kind, shade: shade * 0.75 },
+    );
+  }
+  return faces;
+}
+function prepare3D() {
+  if (meshModel === model) return;
+  meshModel = model;
+  meshRevision++;
+  mesh3D = [];
+  ribbons = [];
+  const m = model,
+    p = m.p;
+  for (let s = 0; s < p.stages; s++) {
+    const z = (s * p.spacing) / 1000;
+    mesh3D.push(
+      ...drawOrbitRing(z - p.emitter / 1000, p.emitter / 1000, m.R, m.R + p.wall / 1000, 0, true),
+    );
+    mesh3D.push(
+      ...drawOrbitRing(z + p.gap / 1000, p.collector / 1000, m.R, m.R + p.wall / 1000, 1),
+    );
+  }
+  if (p.bellmouth) {
+    for (let k = 0; k < 7; k++) {
+      const z = -0.012 + (k * 0.008) / 7,
+        zmid = z + 0.004 / 7,
+        ri = m.R + 0.008 - Math.sqrt(Math.max(0, 0.008 ** 2 - (zmid + 0.004) ** 2));
+      mesh3D.push(...drawOrbitRing(z, 0.008 / 7, ri, ri + p.wall / 1000, 2));
+    }
+  }
+  for (const rr of [0.25, 0.52, 0.76, 0.93]) {
+    let z = m.z0 + 0.004,
+      r = m.R * rr,
+      path = [];
+    for (let k = 0; k < 200; k++) {
+      const f = sample(z, r);
+      if (!f || f.solid) break;
+      path.push([z, r]);
+      const speed = Math.hypot(f.uz, f.ur);
+      if (speed < 0.002) break;
+      z += (f.uz / speed) * 0.0012;
+      r = Math.abs(r + (f.ur / speed) * 0.0012);
+    }
+    if (path.length > 4) ribbons.push(path);
+  }
+}
+function project3D(z, y, depth) {
+  const w = canvas.clientWidth,
+    h = canvas.clientHeight,
+    center = model.end * 0.5 + 0.008,
+    cy = Math.cos(orbit.yaw),
+    sy = Math.sin(orbit.yaw),
+    cp = Math.cos(orbit.pitch),
+    sp = Math.sin(orbit.pitch);
+  const xx = (z - center) * cy + depth * sy,
+    zz = -(z - center) * sy + depth * cy,
+    yy = y * cp - zz * sp,
+    dd = y * sp + zz * cp,
+    scale = Math.min((w - 70) / (model.end + 0.075), (h - 100) / 0.105) * orbit.zoom,
+    persp = 0.4 / (0.4 + dd);
+  return {
+    x: w * 0.49 + xx * scale * persp,
+    y: h * 0.5 - yy * scale * persp,
+    d: dd,
+    k: scale * persp,
+  };
+}
+function cyl3D(z, r, theta) {
+  return project3D(z, Math.abs(r) * Math.cos(theta), Math.abs(r) * Math.sin(theta));
+}
+function path3D(points, close = false) {
+  ctx.beginPath();
+  points.forEach((p, i) => (i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)));
+  if (close) ctx.closePath();
+}
+function moveVisualParticles(dt) {
+  const m = model;
+  for (const a of airs) {
+    const f = sample(a.z, a.r);
+    if (!f || f.solid || a.life > 7) {
+      a.z = m.z0 + Math.random() * m.nz * m.dz;
+      a.r = (Math.random() * 2 - 1) * m.nr * m.dr;
+      a.theta = Math.random() * Math.PI * 2;
+      a.life = 0;
+      continue;
+    }
+    a.pz = a.z;
+    a.pr = a.r;
+    if (playing) {
+      a.z += f.uz * dt * 0.35;
+      a.r += f.ur * dt * 0.35;
+      a.life += dt;
+    }
+  }
+  if (m.results.current <= 0) return;
+  for (const a of ions) {
+    if (a.life < 0) {
+      if (playing) a.life += dt;
+      continue;
+    }
+    let f = sample(a.z, a.r);
+    if (!f || f.solid || a.life > 4) {
+      spawnIon(a);
+      continue;
+    }
+    a.pz = a.z;
+    a.pr = a.r;
+    if (playing) {
+      let remain = dt * 0.00015;
+      for (let n = 0; n < 100 && remain > 0; n++) {
+        const f = sample(a.z, a.r);
+        if (!f || f.solid) {
+          a.life = 5;
+          break;
+        }
+        const speed = Math.hypot(f.ez, f.er) * m.p.mobility,
+          step = Math.min(remain, (0.25 * Math.min(m.dr, m.dz)) / Math.max(speed, 1));
+        const old = a.r;
+        a.z += (f.ez * m.p.mobility + f.uz) * step;
+        a.r += (f.er * m.p.mobility + f.ur) * step;
+        if (old * a.r < 0) a.theta += Math.PI;
+        remain -= step;
+      }
+      a.life += dt;
+    }
+  }
+}
+function drawSectionCorona() {
+  if (!model || model.results.current <= 0) return;
+  const intensity = Math.min(1.5, Math.sqrt(model.results.current / 0.0001));
+  ctx.save();
+  ctx.globalCompositeOperation = "lighter";
+  for (const e of model.emit) {
+    if (!model.rho[e.gas]) continue;
+    const z = model.z0 + ((e.gas % model.nz) + 0.5) * model.dz,
+      r = (Math.floor(e.gas / model.nz) + 0.5) * model.dr;
+    for (const sign of [-1, 1]) {
+      const p = point(z, r * sign),
+        size = 18 + intensity * 11;
+      ctx.globalAlpha = 0.35 + intensity * 0.2;
+      ctx.drawImage(purpleSprite, p[0] - size / 2, p[1] - size / 2, size, size);
+    }
+  }
+  ctx.restore();
+}
+function draw3D(dt, now) {
+  prepare3D();
+  moveVisualParticles(dt);
+  const m = model,
+    w = canvas.clientWidth,
+    h = canvas.clientHeight,
+    cacheKey = [meshRevision, w, h, canvas.width, orbit.yaw, orbit.pitch, orbit.zoom].join("|");
+  if (sceneCache && sceneCacheKey === cacheKey) {
+    ctx.drawImage(sceneCache, 0, 0, w, h);
+  } else {
+    const bg = ctx.createRadialGradient(w * 0.5, h * 0.47, 10, w * 0.5, h * 0.47, w * 0.65);
+    bg.addColorStop(0, "#10091e");
+    bg.addColorStop(0.6, "#060710");
+    bg.addColorStop(1, "#03040a");
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, w, h);
+    ctx.strokeStyle = "#b45cff0c";
+    ctx.lineWidth = 0.6;
+    for (let x = 0; x < w; x += 38) {
+      ctx.beginPath();
+      ctx.moveTo(x, 0);
+      ctx.lineTo(x, h);
+      ctx.stroke();
+    }
+    for (let y = 0; y < h; y += 38) {
+      ctx.beginPath();
+      ctx.moveTo(0, y);
+      ctx.lineTo(w, y);
+      ctx.stroke();
+    }
+    // A physical-scale reference floor; all moving marks use the computed E or u.
+    ctx.globalAlpha = Math.min(1, Math.abs(orbit.pitch) * 3 + 0.15);
+    ctx.strokeStyle = "#2ee6d61c";
+    ctx.lineWidth = 0.65;
+    for (let z = m.z0; z < m.end + 0.09; z += 0.01) {
+      path3D([project3D(z, -m.R - 0.022, -0.065), project3D(z, -m.R - 0.022, 0.065)]);
+      ctx.stroke();
+    }
+    for (let x = -0.06; x <= 0.06; x += 0.01) {
+      path3D([project3D(m.z0, -m.R - 0.022, x), project3D(m.end + 0.08, -m.R - 0.022, x)]);
+      ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+    ctx.save();
+    ctx.globalCompositeOperation = "lighter";
+    ctx.strokeStyle = "#2ee6d61a";
+    ctx.lineWidth = 0.65;
+    for (const path of ribbons)
+      for (let t = 0; t < 8; t++) {
+        path3D(path.map(([z, r]) => cyl3D(z, r, (t / 8) * Math.PI * 2)));
+        ctx.stroke();
+      }
+    ctx.restore();
+    const projected = mesh3D.map((f) => ({
+      v: f.v.map((v) => project3D(...v)),
+      kind: f.kind,
+      shade: f.shade,
+    }));
+    projected.sort((a, b) => b.v.reduce((s, p) => s + p.d, 0) - a.v.reduce((s, p) => s + p.d, 0));
+    for (const f of projected) {
+      const base = f.kind === 0 ? [137, 70, 193] : f.kind === 1 ? [199, 125, 70] : [63, 65, 88],
+        shade = f.shade;
+      ctx.fillStyle = "rgb(" + base.map((v) => Math.round(v * shade)).join(",") + ")";
+      ctx.strokeStyle = f.kind === 0 ? "#b45cff28" : f.kind === 1 ? "#f0a35e20" : "#88819b12";
+      ctx.lineWidth = 0.5;
+      path3D(f.v, true);
+      ctx.fill();
+      ctx.stroke();
+    }
+    // Emitter corona and serrations are visual hints; the solver remains axisymmetric.
+    const intensity = Math.min(1.5, Math.sqrt(Math.max(0, m.results.current) / 0.0001));
+    ctx.save();
+    ctx.globalCompositeOperation = "lighter";
+    for (let s = 0; s < m.p.stages; s++) {
+      const z = (s * m.p.spacing) / 1000,
+        e = m.emit.find((x) => x.s === s),
+        active = e && m.rho[e.gas] > 0;
+      let pts = [];
+      for (let k = 0; k <= 144; k++) {
+        const r = m.R - (k % 2 ? 0.0012 : 0);
+        pts.push(cyl3D(z, r, (k / 144) * Math.PI * 2));
+      }
+      if (active) {
+        ctx.shadowColor = "#b45cff";
+        ctx.shadowBlur = 15 * intensity;
+        ctx.strokeStyle = "rgba(180,92,255," + 0.11 * intensity + ")";
+        ctx.lineWidth = 9;
+        path3D(pts);
+        ctx.stroke();
+        ctx.lineWidth = 3.5;
+        ctx.strokeStyle = "rgba(180,92,255," + 0.36 * intensity + ")";
+        path3D(pts);
+        ctx.stroke();
+      }
+      ctx.shadowBlur = 0;
+      ctx.strokeStyle = active ? "#d6a0ff" : "#b45cff80";
+      ctx.lineWidth = 1.0;
+      path3D(pts);
+      ctx.stroke();
+      for (const end of [z + m.p.gap / 1000, z + (m.p.gap + m.p.collector) / 1000]) {
+        const points = Array.from({ length: 73 }, (_, k) =>
+          cyl3D(end, m.R, (k / 72) * Math.PI * 2),
+        );
+        ctx.lineWidth = 0.75;
+        ctx.strokeStyle = "#f0a35e70";
+        path3D(points);
+        ctx.stroke();
+      }
+    }
+    ctx.restore();
+    sceneCache = document.createElement("canvas");
+    sceneCache.width = canvas.width;
+    sceneCache.height = canvas.height;
+    sceneCache.getContext("2d").drawImage(canvas, 0, 0);
+    sceneCacheKey = cacheKey;
+  }
+  // Sprite bloom avoids expensive per-particle blur; velocity streaks are field-driven.
+  ctx.save();
+  ctx.globalCompositeOperation = "lighter";
+  ctx.lineWidth = 0.9;
+  ctx.strokeStyle = "#2ee6d6b8";
+  for (const a of airs) {
+    const f = sample(a.z, a.r);
+    if (!f || f.solid) continue;
+    const p = cyl3D(a.z, a.r, a.theta),
+      old = cyl3D(a.pz ?? a.z, a.pr ?? a.r, a.theta),
+      speed = Math.hypot(f.uz, f.ur);
+    if (p.x < 0 || p.x > w || p.y < 0 || p.y > h) continue;
+    const back = cyl3D(a.z - f.uz * 0.0028, a.r - f.ur * 0.0028, a.theta);
+    ctx.globalAlpha = 0.35 + Math.min(0.6, speed / 3.2);
+    ctx.beginPath();
+    ctx.moveTo(back.x, back.y);
+    ctx.lineTo(p.x, p.y);
+    ctx.stroke();
+    const sz = 4.8 + Math.min(3, speed);
+    ctx.drawImage(tealSprite, p.x - sz / 2, p.y - sz / 2, sz, sz);
+  }
+  ctx.globalAlpha = 0.88;
+  ctx.strokeStyle = "#bd74ffb8";
+  ctx.lineWidth = 1;
+  for (const a of ions) {
+    if (a.life < 0 || a.life > 4 || m.results.current <= 0) continue;
+    const f = sample(a.z, a.r);
+    if (!f || f.solid) continue;
+    const p = cyl3D(a.z, a.r, a.theta),
+      back = cyl3D(a.pz ?? a.z, a.pr ?? a.r, a.theta);
+    ctx.beginPath();
+    ctx.moveTo(back.x, back.y);
+    ctx.lineTo(p.x, p.y);
+    ctx.stroke();
+    const sz = 9;
+    ctx.drawImage(purpleSprite, p.x - sz / 2, p.y - sz / 2, sz, sz);
+  }
+  ctx.restore();
+  // Compact instrumentation, not decorative pseudo-measurements.
+  ctx.font = "10px Consolas,monospace";
+  ctx.fillStyle = "#b99bda";
+  ctx.fillText("AXISYMMETRIC FIELD / REVOLVED", 20, 25);
+  ctx.font = "9px Consolas,monospace";
+  ctx.fillStyle = "#746687";
+  ctx.fillText("2.5D · SERRATIONS ILLUSTRATIVE", 20, 42);
+  ctx.textAlign = "right";
+  ctx.fillStyle = "#8c7e9d";
+  ctx.fillText(
+    w < 500 ? "DRAG / ORBIT" : "DRAG TO ORBIT · SCROLL TO ZOOM · DOUBLE-CLICK RESET",
+    w - 20,
+    25,
+  );
+  ctx.fillStyle = "#2ee6d6";
+  ctx.textAlign = w < 500 ? "left" : "right";
+  ctx.fillText(flowCaption(m.results), w < 500 ? 20 : w - 20, w < 500 ? 59 : 42);
+  ctx.textAlign = "left";
+  for (let s = 0; s < m.p.stages; s++) {
+    const p = project3D((s * m.p.spacing) / 1000, -m.R - 0.011, 0);
+    ctx.fillStyle = "#bca6d4";
+    ctx.fillText("S" + (s + 1), p.x - 5, p.y);
+  }
+  ctx.strokeStyle = "#b45cff70";
+  ctx.lineWidth = 1;
+  for (const [x, y, sx, sy] of [
+    [12, 12, 1, 1],
+    [w - 12, 12, -1, 1],
+    [12, h - 12, 1, -1],
+    [w - 12, h - 12, -1, -1],
+  ]) {
+    ctx.beginPath();
+    ctx.moveTo(x, y + 14 * sy);
+    ctx.lineTo(x, y);
+    ctx.lineTo(x + 14 * sx, y);
+    ctx.stroke();
+  }
+  hudFpsFrames++;
+  if (now - hudFpsTime > 700) {
+    hudFPS = (hudFpsFrames * 1000) / (now - hudFpsTime);
+    hudFpsFrames = 0;
+    hudFpsTime = now;
+  }
+  ctx.font = "9px Consolas,monospace";
+  ctx.fillStyle = "#766489";
+  ctx.fillText(
+    "BORE " + m.p.diameter + " mm / " + m.p.stages + " STAGES / " + m.p.voltage + " kV",
+    21,
+    h - 23,
+  );
+  ctx.textAlign = "right";
+  ctx.fillText("ZOOM " + fmt(orbit.zoom, 2) + "× / " + Math.round(hudFPS) + " FPS", w - 21, h - 23);
+  ctx.textAlign = "left";
+}
+function flowCaption(r) {
+  return r.current > 0
+    ? (r.flowSteady ? "STEADY" : "TRANSIENT") + " FLOW · " + fmt(r.fluidTime * 1000, 1) + " ms"
+    : "NO CORONA / NO FLOW";
+}
+function wrapExportLines(g, text, width) {
+  const words = text.split(" "),
+    lines = [];
+  let line = "";
+  for (const word of words) {
+    if (line && g.measureText(line + " " + word).width > width) {
+      lines.push(line);
+      line = word;
+    } else line += (line ? " " : "") + word;
+  }
+  if (line) lines.push(line);
+  return lines;
+}
+function exportHUDPNG() {
+  if (!model) return;
+  const out = document.createElement("canvas"),
+    r = model.results,
+    factor = canvas.width / canvas.clientWidth,
+    w = canvas.clientWidth,
+    viewHeight = canvas.clientHeight;
+  out.width = canvas.width;
+  let g = out.getContext("2d");
+  const blocks = [
+    {
+      text:
+        "ION / " +
+        (sceneMode === "3d" ? "2.5D VIEW" : "2D SECTION") +
+        " · " +
+        model.p.voltage +
+        " kV · " +
+        model.p.stages +
+        " STAGES · GAP " +
+        model.p.gap +
+        " mm",
+      font: "14px Consolas",
+      color: "#c69bec",
+      line: 21,
+    },
+    {
+      text:
+        fmt(r.current * 1e6, 1) +
+        " µA | " +
+        fmt(r.thrust * 1000, 2) +
+        " mN | " +
+        fmt(r.power, 2) +
+        " W",
+      font: "14px Consolas",
+      color: "#ecf8f5",
+      line: 21,
+    },
+    {
+      text: "MEAN " + fmt(r.meanSpeed, 2) + " m/s · " + flowCaption(r),
+      font: "11px Consolas",
+      color: "#2ee6d6",
+      line: 18,
+    },
+    {
+      text: "Axisymmetric exploratory model. Fixed 3 mm near-tip approximation. Not validated for this ring geometry.",
+      font: "10px Consolas",
+      color: "#a99ab7",
+      line: 16,
+    },
+    {
+      text: "Ions ×0.00015; air ×0.35. Gas body force, not measured net thrust.",
+      font: "10px Consolas",
+      color: "#a99ab7",
+      line: 16,
+    },
+  ];
+  let footer = 26;
+  for (const b of blocks) {
+    g.font = b.font;
+    b.lines = wrapExportLines(g, b.text, w - 40);
+    footer += b.lines.length * b.line + 7;
+  }
+  out.height = Math.ceil((viewHeight + footer) * factor);
+  g = out.getContext("2d");
+  g.setTransform(factor, 0, 0, factor, 0, 0);
+  g.fillStyle = "#05040a";
+  g.fillRect(0, 0, w, out.height / factor);
+  g.drawImage(canvas, 0, 0, w, viewHeight);
+  g.fillStyle = "#b45cff";
+  g.fillRect(20, viewHeight + 12, Math.min(130, w - 40), 1);
+  let y = viewHeight + 35;
+  for (const b of blocks) {
+    g.font = b.font;
+    g.fillStyle = b.color;
+    for (const line of b.lines) {
+      g.fillText(line, 20, y);
+      y += b.line;
+    }
+    y += 7;
+  }
+  out.toBlob((b) => download(b, "ion-thruster.png"));
+  window.lastExportLayout = {
+    width: w,
+    lineWidths: blocks.flatMap((b) => {
+      g.font = b.font;
+      return b.lines.map((line) => g.measureText(line).width);
+    }),
+    maxWidth: w - 40,
+  };
+}
+$("png").onclick = exportHUDPNG;
+setSceneMode("3d");
+window.hudDebug = {
+  get mode() {
+    return sceneMode;
+  },
+  get orbit() {
+    return { ...orbit };
+  },
+  get history() {
+    return hudHistory;
+  },
+  get fps() {
+    return hudFPS;
+  },
+  get particleCount() {
+    return ions.length + airs.length;
+  },
+};
 
 sync();requestAnimationFrame(draw);launch();
 window.simulator={get model(){return model},get params(){return params},get particles(){return {ions,airs}},launch};

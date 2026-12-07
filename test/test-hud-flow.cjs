@@ -1,13 +1,13 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
-const hud=fs.readFileSync(__dirname+'/../src/hud.js','utf8');
+const hud=fs.readFileSync(__dirname+'/../src/hud.js','utf8').replace(/\r/g,''),flat=hud.replace(/\s+/g,'');
 assert.ok(hud.includes('function flowCaption('),'HUD exposes honest flow-state caption');
-const start=hud.indexOf('function flowCaption('),end=hud.indexOf('\n',start),ctx={fmt:(v,n)=>Number(v).toFixed(n)};
+const start=hud.indexOf('function flowCaption('),end=hud.indexOf('\n}',start)+2,ctx={fmt:(v,n)=>Number(v).toFixed(n)};
 vm.createContext(ctx);vm.runInContext(hud.slice(start,end),ctx);
 assert.match(ctx.flowCaption({current:1,flowSteady:true,fluidTime:.25}),/^STEADY FLOW/);
 assert.match(ctx.flowCaption({current:1,flowSteady:false,fluidTime:.25}),/^TRANSIENT FLOW/);
 assert.match(ctx.flowCaption({current:0,flowSteady:false,fluidTime:0}),/NO FLOW/);
 assert.ok(!hud.includes('Unresolved tip; transient flow.'),'export must not call every result transient');
 assert.ok(!hud.includes('FLOW SNAPSHOT'),'export caption uses measured temporal status');
-assert.ok(hud.includes('w<500?59:42'),'narrow HUD moves the longer flow caption below the left instrument label');
-assert.ok(hud.includes('w<500?20:w-20'),'mobile flow caption stays left of the camera controls');
+assert.ok(flat.includes('w<500?59:42'),'narrow HUD moves the longer flow caption below the left instrument label');
+assert.ok(flat.includes('w<500?20:w-20'),'mobile flow caption stays left of the camera controls');
 console.log('PASS: 3D HUD and PNG export distinguish steady, transient, and no-flow states.');

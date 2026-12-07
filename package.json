@@ -1,0 +1,12 @@
+{
+  "name": "ion-thruster-simulator",
+  "version": "1.0.0",
+  "description": "Offline 2D axisymmetric electrohydrodynamic (ion-wind) ring-thruster simulator with an interactive 3D HUD.",
+  "license": "MIT",
+  "private": true,
+  "engines": { "node": ">=18" },
+  "scripts": {
+    "build": "node build.cjs",
+    "test": "node build.cjs && node run-tests.cjs"
+  }
+}

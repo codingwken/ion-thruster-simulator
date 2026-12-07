@@ -1,0 +1,6 @@
+voltage_kV,emitter_current_uA,stand_thrust_mN,digitization_voltage_kV,digitization_current_uA,digitization_thrust_mN,source
+9,60,4.1,0.15,5,0.5,Masuyama-Barrett-2013-Fig11ab-SS-d1cm
+10,140,7.6,0.15,5,0.5,Masuyama-Barrett-2013-Fig11ab-SS-d1cm
+11,230,12.1,0.15,5,0.5,Masuyama-Barrett-2013-Fig11ab-SS-d1cm
+12,340,16.7,0.15,5,0.5,Masuyama-Barrett-2013-Fig11ab-SS-d1cm
+13,460,21.8,0.15,5,0.5,Masuyama-Barrett-2013-Fig11ab-SS-d1cm

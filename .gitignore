@@ -1,0 +1,6 @@
+node_modules/
+test/verification.json
+test/*.log
+*.bak*
+.DS_Store
+Thumbs.db

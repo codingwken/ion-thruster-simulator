@@ -1,0 +1,6 @@
+voltage_kV,measured_emitter_uA,sim_injected_uA,sim_collected_uA,current_error_pct,measured_thrust_mN,sim_force_mN,force_error_pct,charge_balance_pct,electrical_converged
+9,60,0.0,0.0,-100,4.1,0.0,-100,0,True
+10,140,0.0,0.0,-100,7.6,0.0,-100,0,True
+11,230,0.0,0.0,-100,12.1,0.0,-100,0,True
+12,340,0.0,0.0,-100,16.7,0.0,-100,0,True
+13,460,0.0,0.0,-100,21.8,0.0,-100,0,True

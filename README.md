@@ -2,6 +2,8 @@
 
 [![tests](https://github.com/codingwken/ion-thruster-simulator/actions/workflows/test.yml/badge.svg)](https://github.com/codingwken/ion-thruster-simulator/actions/workflows/test.yml)
 
+**▶ Live demo: https://codingwken.github.io/ion-thruster-simulator/** (runs in your browser, no install)
+
 An offline, interactive simulator for **electrohydrodynamic (EHD) "ion-wind" ring thrusters**: no propeller, no moving parts. High voltage on a sharp ring emitter creates a corona; the ions drift to a grounded collector and drag air with them.
 
 Change the voltage or geometry and the app re-solves the physics: electric field, space charge, current, gas force and the resulting airflow, then shows it as a rotatable 3D view.
